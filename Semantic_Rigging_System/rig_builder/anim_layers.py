@@ -28,6 +28,8 @@ compared with the Maya joints in the sidecar (anim_import.check_anim_sequence).
 
 import math
 import re
+import sys
+import types
 
 import unreal
 
@@ -304,8 +306,13 @@ def close_sequencer_if_showing(paths):
     return False
 
 
-# Pending Sequencer work and the tick callback doing it (kept alive here).
-_LAYER_JOBS = {"queue": [], "handle": None, "wait": 0, "opened": None, "done": []}
+# Pending Sequencer work and the tick callback doing it. Kept outside this
+# module so it survives the runners' reload of rig_builder: a fresh queue per
+# run gave two tick callbacks racing for Sequencer, and a layer went missing.
+_STATE_MODULE = sys.modules.setdefault("_kotsudo_editor_state", types.ModuleType("_kotsudo_editor_state"))
+if not hasattr(_STATE_MODULE, "layer_jobs"):
+    _STATE_MODULE.layer_jobs = {"queue": [], "handle": None, "wait": 0, "opened": None, "done": []}
+_LAYER_JOBS = _STATE_MODULE.layer_jobs
 FRAMES_BETWEEN_SEQUENCER_STEPS = 5
 
 
@@ -342,10 +349,10 @@ def add_layers_later(jobs):
     editor tick, then add the layer and lock the base. The last sequence stays
     open. Returns immediately; the log says when it is done."""
     state = _LAYER_JOBS
-    state["queue"].extend(jobs)
-    state["done"] = []
+    state["queue"].extend(_job(job) for job in jobs)
     if state["handle"] is not None or not state["queue"]:
         return
+    state["done"] = []
 
     def tick(_delta):
         # Opening a sequence ticks Slate inside the call, which re-enters this
@@ -370,8 +377,20 @@ def add_layers_later(jobs):
                 unreal.LevelSequenceEditorBlueprintLibrary.open_level_sequence(job["sequence"])
             else:
                 job = state["opened"]
-                state["opened"] = None
                 sequence = job["sequence"]
+                # The layer goes to the sequence Sequencer shows: wait until
+                # it is this one (a second batch queued right after a first
+                # once ran while the first's sequence was still open).
+                current = unreal.LevelSequenceEditorBlueprintLibrary.get_current_level_sequence()
+                if current is None or current.get_path_name() != sequence.get_path_name():
+                    job["tries"] = job.get("tries", 0) + 1
+                    if job["tries"] <= 5:
+                        unreal.LevelSequenceEditorBlueprintLibrary.open_level_sequence(sequence)
+                        return
+                    _warn(f"{sequence.get_name()}: Sequencer did not open it, animator layer not added.")
+                    state["opened"] = None
+                    return
+                state["opened"] = None
                 proxies = unreal.ControlRigSequencerLibrary.get_control_rigs(sequence) or []
                 if job.get("rig_class"):
                     proxies = [p for p in proxies if p.control_rig.get_class().get_name() == job["rig_class"]]
@@ -388,7 +407,7 @@ def add_layers_later(jobs):
             state["opened"] = None
         finally:
             state["busy"] = False
-        state["wait"] = FRAMES_BETWEEN_SEQUENCER_STEPS
+            state["wait"] = FRAMES_BETWEEN_SEQUENCER_STEPS
 
     state["wait"] = FRAMES_BETWEEN_SEQUENCER_STEPS
     state["handle"] = unreal.register_slate_post_tick_callback(tick)

@@ -6,8 +6,11 @@ base layer (Maya's control values, per frame) and an additive animator
 layer. Checked on the five V010 clips; the transfer adds nothing beyond the
 rig's own error. It replaces the retake window (route F, phase 1a).
 Details and results: section 15. **2026-11-24:** compared with a lighter FK
-layer (built, M2) and a retake window (next), section 17; every step is in
-the Kotsudo menu in Unreal.
+layer (M2) and a retake window (M3), section 17; every step is in the
+Kotsudo menu in Unreal. **2026-11-30:** the three methods were compared on
+the same edits (R3, section 17). They give the same final clip; they differ
+in what the animator can grab (M2: any bone, no IK; M1 and M3: the full
+rig, following the clip's switches) and in what Sequencer shows.
 
 Earlier status (2026-11-02): **S0 built and tested** (Maya clip export, Animation
 tab, five script-made test clips). **S1 first Unreal run**: the `world`
@@ -799,6 +802,62 @@ Numbers per method, per clip, per edit:
 Report: one table per clip in `<base>.retake_compare.json`, and a summary
 table added here.
 
+### Results (R3, 2026-11-30)
+
+`run_retake_compare.py` (Kotsudo > Help > Compare the three retake methods,
+code in `rig_builder/anim_compare.py`). It keys each edit into the Animator
+layer of the clip's three sequences, makes the final clip with the exact
+export, measures it against the bake, and takes the keys out again. The edit
+frames are the clip's M3 window: held on it, ramped over the 3 ease frames.
+M1 and M2 get the ramp as keys; M3 gets it from its section's ease. The
+plan's frames 10–20 became the M3 windows: FirstTestClip 8–12, fk_body
+20–30, ikfk_switch 8–14 (that clip's arms and spine are in IK on frames
+0–20).
+
+| | M1 full control bake | M2 FK layer | M3 retake window |
+|---|---|---|---|
+| E1 head +10° | 10.000° (100%) | 10.000° (100%) | 10.000° (100%) |
+| E2 arm 45° FK | 45.000° (100%) | 45.000° (100%) | 45.000° (100%) |
+| E3 hand 10 cm IK (ikfk_switch) | 9.984 cm (99.8%) | can't (no IK) | 9.984 cm (99.8%) |
+| Leaks (bones outside the limb) | 0.0 cm | 0.0 cm | 0.0 cm |
+| Spill (any bone outside the edit's frames) | ≤ 0.012 cm | ≤ 0.012 cm | ≤ 0.012 cm |
+| Steepest step, E1 | 3.3°/frame (linear keys) | 3.3°/frame | 7.0°/frame (the section's ease curve) |
+| E4: final clip vs the bake | 0.0 cm | 0.0 cm | 0.0 cm |
+| E4: what Sequencer shows vs the bake | 0.38–0.55 cm everywhere (the rig's own error) | 0.008–0.012 cm | 0.001–0.012 cm outside the window; the rig's 0.38–0.55 cm inside |
+| Base keys (FirstTestClip / fk_body / ikfk_switch) | 1,082 / 7,026 / 3,618 | 1,633 / 9,597 / 7,677 | 982 / 2,594 / 1,374 on the Kotsudo rig, plus M2's on the FK rig |
+| Build, per clip, with its check | 3.4–3.9 s | 2.4–2.8 s | 4.3–4.9 s |
+| Needs | baked clip, `.anim.json`, Kotsudo rig | baked clip only | baked clip, `.anim.json`, Kotsudo rig |
+
+Things the numbers say:
+
+1. **The final clip is the same in all three.** The exact export adds only
+   the layer's change to the bake. Each edit lands fully, nothing outside the
+   edited limb moves, and an empty layer gives back the bake exactly. The
+   methods differ in what the animator can grab, not in the result.
+2. **M1 and M3 follow the clip's switches; M2 doesn't.** In ikfk_switch the
+   spine and arms are in IK, so the head and arm FK controls have no effect
+   there (E1 and E2: "no effect, switched off in this clip"). Only the IK
+   hand works. M2 turns any bone in any clip, but it has no IK: E3 would mean
+   counter-rotating the shoulder and elbow by hand. This is the reach
+   trade-off from the plan: the Kotsudo rig gives what Maya gave (IK, spaces,
+   switches) and also what Maya forbade.
+3. **What the animator sees differs.** In M1, Sequencer shows the Kotsudo
+   rig's own pose on every frame, 0.4–0.5 cm off the bake on the arm ribbons
+   (the final clip doesn't have this error). M2 shows the bake. M3 shows the
+   bake outside the window and the rig inside it.
+4. **M3's blend is steeper.** The section's ease is a curve, so the 10° comes
+   in at up to 7°/frame against 3.3 for linear keys over the same 3 frames.
+   Use a longer ease for a softer blend.
+5. **Cost.** M2 is the cheapest: the fastest build and no Maya data. M3 is
+   the slowest, because it builds both rigs. It writes the fewest Kotsudo rig
+   keys, because only the window is solved. On V010 all three take seconds
+   per clip.
+
+Which to use: **M2** for FK touch-ups on any clip, from the FBX alone.
+**M3** to retake a stretch with the full rig (IK, spaces) and leave the rest
+untouched. **M1** when the whole clip needs the rig. All three give the
+same final clip for the same edit.
+
 ### Order
 
 | Step | Delivers | Done when |
@@ -806,7 +865,7 @@ table added here.
 | **R0** | the five V010 clips re-exported from the current Maya scene; M1 re-measured | M1 numbers on fresh clips |
 | **R1** ✅ | M2 built (2026-11-24) | E4 = the bake (0.0 cm); E1 lands (10.000°) |
 | **R2** ✅ | M3 built (2026-11-24) | outside = the bake (≤ 0.012 cm); inside the rig's own error (0.38 cm); E1 lands with the ease |
-| **R3** | `run_retake_compare.py`: the four edits through the three methods, the report | the comparison table here and in the explainer |
+| **R3** ✅ | `run_retake_compare.py` (2026-11-30): the four edits through the three methods, the report | the table above; the explainer still to update |
 
 R1 and R2 don't depend on each other and can be worked on in parallel.
 
@@ -828,6 +887,7 @@ Each entry opens a small options window with the settings of its
 | Animation > 2. Retake method > M3 Retake window... | `run_anim_window.py` | the clips' `.anim.json`, the Kotsudo Control Rig open |
 | Animation > 3. Bake retakes to Anim Sequences (optional)... | `run_anim_export.py` | a retake sequence; only to use a retake outside Sequencer |
 | Help > Tidy the Anims folder | `anim_paths.organize` | the Control Rig open |
+| Help > Compare the three retake methods... | `run_retake_compare.py` | each clip's three sequences with empty Animator layers |
 
 A demo by hand: open the rig's Control Rig, Kotsudo > Animation > 1, then
 2 > a method, open the sequence it made in Sequencer

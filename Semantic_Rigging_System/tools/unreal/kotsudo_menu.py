@@ -15,6 +15,7 @@ Adds "Kotsudo" to the Level Editor's main menu bar:
         3. Bake retakes to Anim Sequences (optional)...
       Help
         Tidy the Anims folder
+        Compare the three retake methods...
         Open the animation plan
 
 Each entry opens a small options window (the same settings as the
@@ -122,6 +123,17 @@ STEPS = {
             ("EXPORT_FK_LAYER", "bool", True, "M2 retakes (_FK)"),
             ("EXPORT_WINDOW", "bool", True, "M3 retakes (_Window)"),
             ("CHECK", "bool", True, "Check the result"),
+        ],
+    },
+    "compare": {
+        "script": "run_retake_compare.py",
+        "label": "Compare the three retake methods...",
+        "tip": "Key the same test edits (head +10 deg, arm 45 deg FK, hand 10 cm IK, nothing) into the "
+               "Animator layer of each clip's M1, M2 and M3 sequences, bake and measure them, then take the "
+               "keys out. Edits span each clip's M3 window. Needs all three sequences, with empty layers. "
+               "Writes <rig>.retake_compare.json next to the .anim.json.",
+        "options": [
+            ("CLIP_NAMES", "clips", "", "Clips (comma separated, empty = every clip with an M3 sequence)"),
         ],
     },
 }
@@ -310,6 +322,7 @@ def register():
     _entry(kotsudo, "Help", "Kotsudo_tidy", "Tidy the Anims folder",
            "Move the open rig's animation assets into /Game/RigBuilder/Anims/<rig>/Clips, Retakes, Rigs "
            "and Final, and delete leftover check bakes.", "import kotsudo_menu; kotsudo_menu.tidy()")
+    _step_entry(kotsudo, "Help", "compare")
     _entry(kotsudo, "Help", "Kotsudo_docs", "Open the animation plan",
            "docs/animation-export.md", "import kotsudo_menu; kotsudo_menu.open_docs()")
     menus.refresh_all_widgets()
