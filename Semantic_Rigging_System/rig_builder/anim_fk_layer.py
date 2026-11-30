@@ -86,8 +86,78 @@ def ensure_fk_rig(mesh, rig_name, rebuild=False):
         blueprint.hierarchy.contains(graph_utils.make_key(unreal.RigElementType.CONTROL, c))
         for c in controls.values())
     if complete and not rebuild:
+        if _orient_rings(blueprint, controls):
+            _compile(blueprint)
+            library.save_loaded_asset(blueprint, False)
+            _log(f"Turned the rings of {path} to face down their bones.")
         return blueprint, controls
     return blueprint, _populate(blueprint, path)
+
+
+# The ring shape (Circle_Thin) lies in its XY plane, so it faces its Z axis.
+_RING_TURN = {"X": unreal.Rotator(roll=0.0, pitch=90.0, yaw=0.0),   # Z onto X
+              "Y": unreal.Rotator(roll=90.0, pitch=0.0, yaw=0.0),   # Z onto Y
+              "Z": unreal.Rotator(roll=0.0, pitch=0.0, yaw=0.0)}
+
+
+def _bone_children(hierarchy, key):
+    return [c for c in hierarchy.get_children(key) if c.type == unreal.RigElementType.BONE]
+
+
+def _aim_axis(hierarchy, key, child):
+    """The bone's local axis (X, Y or Z) that points most at ``child``."""
+    local = hierarchy.get_global_transform(key, True).inverse_transform_location(
+        hierarchy.get_global_transform(child, True).translation)
+    sizes = {"X": abs(local.x), "Y": abs(local.y), "Z": abs(local.z)}
+    return max(sizes, key=sizes.get) if max(sizes.values()) > 1e-3 else None
+
+
+def chain_axes(hierarchy, bone_keys=None):
+    """{bone: local axis its chain flows along}. A bone with one child aims
+    at it (Maya joints aim one axis down the chain: -Y on V010, X on its toes);
+    a bone with none or several takes its parent's axis, else the skeleton's
+    most common one."""
+    bone_keys = list(bone_keys or hierarchy.get_bones())
+    axes = {}
+    for key in bone_keys:
+        children = _bone_children(hierarchy, key)
+        if len(children) == 1:
+            axis = _aim_axis(hierarchy, key, children[0])
+            if axis:
+                axes[str(key.name)] = axis
+    counts = {a: list(axes.values()).count(a) for a in "XYZ"}
+    common = max(counts, key=counts.get) if axes else "X"
+    for key in bone_keys:  # parents first
+        bone = str(key.name)
+        if bone not in axes:
+            parent = hierarchy.get_first_parent(key)
+            axes[bone] = axes.get(str(parent.name), common) if parent is not None else common
+    return axes
+
+
+def ring_rotations(hierarchy, bone_keys=None):
+    """{bone: shape rotation turning its ring to face down the chain}."""
+    return {bone: _RING_TURN[axis].quaternion() for bone, axis in chain_axes(hierarchy, bone_keys).items()}
+
+
+def _orient_rings(blueprint, controls):
+    """Turn existing ring shapes to face down their bones (rigs made before
+    2026-11-30 had them flat in the bone's XY plane). True if any changed."""
+    hierarchy = blueprint.hierarchy
+    turns = ring_rotations(hierarchy)
+    changed = False
+    for bone, control in controls.items():
+        turn = turns[bone]
+        key = graph_utils.make_key(unreal.RigElementType.CONTROL, control)
+        for initial in (True, False):
+            shape = hierarchy.get_local_control_shape_transform(key, initial)
+            q = shape.rotation
+            if abs(abs(q.x * turn.x + q.y * turn.y + q.z * turn.z + q.w * turn.w) - 1.0) < 1e-4:
+                continue
+            shape.rotation = turn
+            hierarchy.set_control_shape_transform(key, shape, initial)
+            changed = True
+    return changed
 
 
 def _control_sizes(hierarchy, bone_keys):
@@ -133,6 +203,7 @@ def _populate(blueprint, path):
 
     bone_keys = list(hierarchy.get_bones())
     sizes = _control_sizes(hierarchy, bone_keys)
+    turns = ring_rotations(hierarchy, bone_keys)
     world = graph_utils.invalid_key()
     color = unreal.LinearColor(FK_COLOR[0], FK_COLOR[1], FK_COLOR[2], 1.0)
     controls = {}
@@ -146,7 +217,7 @@ def _populate(blueprint, path):
         name = control_name(bone)
         graph_utils.create_control(
             hierarchy, hierarchy_controller, parent_key, name, None, color, (sizes[bone],) * 3,
-            shape_name="Circle_Thin", global_transform=graph_utils.get_bone_global_transform(hierarchy, bone),
+            shape_name="Circle_Thin", shape_rotation=turns[bone], global_transform=graph_utils.get_bone_global_transform(hierarchy, bone),
             display_name=bone)
         controls[bone] = name
 
