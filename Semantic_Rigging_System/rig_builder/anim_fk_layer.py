@@ -29,10 +29,16 @@ import math
 
 import unreal
 
-from . import anim_import, anim_layers, anim_paths, graph_utils, pose_harness
+from . import anim_import, anim_layers, anim_paths, graph_utils, mesh_thickness, pose_harness
 
 CONTROL_SUFFIX = "_FKC"
 FK_COLOR = (0.2, 0.75, 1.0)
+RING_SHAPE = "Circle_Thin"
+RING_MARGIN = 1.15        # ring radius against the mesh around the bone
+RING_MIN = 0.005          # smallest ring radius, share of the skeleton's height
+LEAF_SHARE = 0.25         # a bone skinning nothing: share of its parent's ring
+RING_FIT_TAG = "KotsudoRingFit"
+RING_FIT_VERSION = "3"    # bump to refit existing FK rigs (hand edits are kept until then)
 
 
 def _log(message):
@@ -86,12 +92,17 @@ def ensure_fk_rig(mesh, rig_name, rebuild=False):
         blueprint.hierarchy.contains(graph_utils.make_key(unreal.RigElementType.CONTROL, c))
         for c in controls.values())
     if complete and not rebuild:
-        if _orient_rings(blueprint, controls):
+        if library.get_metadata_tag(blueprint, RING_FIT_TAG) != RING_FIT_VERSION:
+            fit_rings(blueprint, controls, mesh)
             _compile(blueprint)
+            library.set_metadata_tag(blueprint, RING_FIT_TAG, RING_FIT_VERSION)
             library.save_loaded_asset(blueprint, False)
-            _log(f"Turned the rings of {path} to face down their bones.")
+            _log(f"Fitted the rings of {path} to the mesh, facing down their bones.")
         return blueprint, controls
-    return blueprint, _populate(blueprint, path)
+    controls = _populate(blueprint, path, mesh)
+    library.set_metadata_tag(blueprint, RING_FIT_TAG, RING_FIT_VERSION)
+    library.save_loaded_asset(blueprint, False)
+    return blueprint, controls
 
 
 # The ring shape (Circle_Thin) lies in its XY plane, so it faces its Z axis.
@@ -140,52 +151,88 @@ def ring_rotations(hierarchy, bone_keys=None):
     return {bone: _RING_TURN[axis].quaternion() for bone, axis in chain_axes(hierarchy, bone_keys).items()}
 
 
-def _orient_rings(blueprint, controls):
-    """Turn existing ring shapes to face down their bones (rigs made before
-    2026-11-30 had them flat in the bone's XY plane). True if any changed."""
-    hierarchy = blueprint.hierarchy
-    turns = ring_rotations(hierarchy)
-    changed = False
-    for bone, control in controls.items():
-        turn = turns[bone]
-        key = graph_utils.make_key(unreal.RigElementType.CONTROL, control)
-        for initial in (True, False):
-            shape = hierarchy.get_local_control_shape_transform(key, initial)
-            q = shape.rotation
-            if abs(abs(q.x * turn.x + q.y * turn.y + q.z * turn.z + q.w * turn.w) - 1.0) < 1e-4:
-                continue
-            shape.rotation = turn
-            hierarchy.set_control_shape_transform(key, shape, initial)
-            changed = True
-    return changed
+def _ring_unit_cm(blueprint):
+    """Radius in cm of the ring shape at shape scale 1: the shape library's
+    own transform times its mesh (Unreal draws mesh * library * control)."""
+    for library in blueprint.get_editor_property("shape_libraries") or []:
+        library = library.load_synchronous() if hasattr(library, "load_synchronous") else library
+        for shape in library.get_editor_property("shapes") if library else []:
+            if str(shape.shape_name) == RING_SHAPE:
+                mesh = shape.static_mesh
+                mesh = mesh.load_synchronous() if hasattr(mesh, "load_synchronous") else mesh
+                if mesh is not None:
+                    return mesh.get_bounds().box_extent.x * shape.transform.scale3d.x
+    return 5.0
 
 
-def _control_sizes(hierarchy, bone_keys):
-    """Shape scale per bone (the shape library is unit-sized, in cm): a third
-    of the bone's length to its farthest child, else its parent's size, never
-    below 2% of the skeleton's height."""
+def ring_radii(hierarchy, bone_keys, mesh):
+    """{bone: ring radius in cm}: just outside the mesh around the bone
+    (mesh_thickness). A bone that skins nothing takes the largest of its
+    children's rings (it carries them: arm bones over their ribbons), else
+    a quarter of its parent's, and at most half its distance to that
+    parent (eyelids, cheeks on a big head)."""
     position = {str(k.name): graph_utils.get_bone_global_position(hierarchy, str(k.name)) for k in bone_keys}
-    children = {}
-    for key in bone_keys:
-        parent = hierarchy.get_first_parent(key)
-        if parent is not None and str(parent.name) in position:
-            children.setdefault(str(parent.name), []).append(str(key.name))
     heights = [p.z for p in position.values()] or [0.0]
-    floor = max(1.0, 0.02 * (max(heights) - min(heights)))
-    sizes = {}
+    floor = max(1.0, RING_MIN * (max(heights) - min(heights)))
+    try:
+        skin = mesh_thickness.bone_radii(mesh) if mesh is not None else {}
+    except Exception as exc:
+        _warn(f"Could not measure the mesh ({exc}); rings sized from the bones.")
+        skin = {}
+    radii = {bone: max(floor, r * RING_MARGIN) for bone, r in skin.items() if bone in position}
+    for key in reversed(bone_keys):  # children first
+        bone = str(key.name)
+        if bone not in radii:
+            kids = [str(c.name) for c in _bone_children(hierarchy, key) if str(c.name) in radii]
+            if kids:
+                radii[bone] = max(radii[k] for k in kids)
     for key in bone_keys:  # parents first
         bone = str(key.name)
-        kids = children.get(bone) or []
-        if kids:
-            length = max((position[k] - position[bone]).length() for k in kids)
-            sizes[bone] = max(floor, length / 3.0)
-        else:
+        if bone not in radii:
             parent = hierarchy.get_first_parent(key)
-            sizes[bone] = sizes.get(str(parent.name), floor) if parent is not None else floor
-    return sizes
+            name = str(parent.name) if parent is not None else None
+            if name in radii:
+                radii[bone] = max(floor, min(LEAF_SHARE * radii[name],
+                                             0.5 * (position[bone] - position[name]).length()))
+            else:
+                kids = [(position[str(c.name)] - position[bone]).length() for c in _bone_children(hierarchy, key)]
+                radii[bone] = max(floor, max(kids, default=0.0) / 6.0)
+    return radii
 
 
-def _populate(blueprint, path):
+def _ring_shapes(blueprint, bone_keys, mesh):
+    """{bone: shape transform} turning and sizing each ring."""
+    hierarchy = blueprint.hierarchy
+    turns = ring_rotations(hierarchy, bone_keys)
+    radii = ring_radii(hierarchy, bone_keys, mesh)
+    unit = _ring_unit_cm(blueprint) or 5.0
+    shapes = {}
+    for key in bone_keys:
+        bone = str(key.name)
+        scale = radii[bone] / unit
+        shape = unreal.Transform()
+        shape.rotation = turns[bone]
+        shape.scale3d = unreal.Vector(scale, scale, scale)
+        shapes[bone] = shape
+    return shapes
+
+
+def fit_rings(blueprint, controls, mesh):
+    """Turn and size every ring of an existing FK rig (rigs made before
+    2026-11-30 had them flat and sized from bone lengths)."""
+    hierarchy = blueprint.hierarchy
+    bone_keys = list(hierarchy.get_bones())
+    shapes = _ring_shapes(blueprint, bone_keys, mesh)
+    for bone, control in controls.items():
+        if bone not in shapes:
+            continue
+        key = graph_utils.make_key(unreal.RigElementType.CONTROL, control)
+        for initial in (True, False):
+            hierarchy.set_control_shape_transform(key, shapes[bone], initial)
+    return shapes
+
+
+def _populate(blueprint, path, mesh=None):
     """One FK control per bone, and the graph driving each bone from it."""
     hierarchy = blueprint.hierarchy
     hierarchy_controller = blueprint.get_hierarchy_controller()
@@ -202,8 +249,7 @@ def _populate(blueprint, path):
         raise RuntimeError("Could not add a Forwards Solve event to the FK rig.")
 
     bone_keys = list(hierarchy.get_bones())
-    sizes = _control_sizes(hierarchy, bone_keys)
-    turns = ring_rotations(hierarchy, bone_keys)
+    shapes = _ring_shapes(blueprint, bone_keys, mesh or blueprint.get_preview_mesh())
     world = graph_utils.invalid_key()
     color = unreal.LinearColor(FK_COLOR[0], FK_COLOR[1], FK_COLOR[2], 1.0)
     controls = {}
@@ -215,10 +261,11 @@ def _populate(blueprint, path):
         parent_key = (graph_utils.make_key(unreal.RigElementType.CONTROL, controls[parent_bone])
                       if parent_bone in controls else world)
         name = control_name(bone)
+        scale = shapes[bone].scale3d.x
         graph_utils.create_control(
-            hierarchy, hierarchy_controller, parent_key, name, None, color, (sizes[bone],) * 3,
-            shape_name="Circle_Thin", shape_rotation=turns[bone], global_transform=graph_utils.get_bone_global_transform(hierarchy, bone),
-            display_name=bone)
+            hierarchy, hierarchy_controller, parent_key, name, None, color, (scale,) * 3,
+            shape_name=RING_SHAPE, shape_rotation=shapes[bone].rotation,
+            global_transform=graph_utils.get_bone_global_transform(hierarchy, bone), display_name=bone)
         controls[bone] = name
 
     previous = forwards
