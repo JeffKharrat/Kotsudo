@@ -865,7 +865,7 @@ same final clip for the same edit.
 | **R0** | the five V010 clips re-exported from the current Maya scene; M1 re-measured | M1 numbers on fresh clips |
 | **R1** ✅ | M2 built (2026-11-24) | E4 = the bake (0.0 cm); E1 lands (10.000°) |
 | **R2** ✅ | M3 built (2026-11-24) | outside = the bake (≤ 0.012 cm); inside the rig's own error (0.38 cm); E1 lands with the ease |
-| **R3** ✅ | `run_retake_compare.py` (2026-11-30): the four edits through the three methods, the report | the table above; the explainer still to update |
+| **R3** ✅ | `run_retake_compare.py` (2026-11-30): the four edits through the three methods, the report | the table above and in the explainer (steps 3b, 3c) |
 
 R1 and R2 don't depend on each other and can be worked on in parallel.
 
