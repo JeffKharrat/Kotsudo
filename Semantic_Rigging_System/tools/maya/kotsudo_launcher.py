@@ -22,7 +22,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 
 # Dependencies before the modules that import them.
 MODULES = ("export_rig_manifest", "setup_reader", "export_test_poses", "export_animation",
-           "test_animations", "rig_tagger_tool")
+           "test_animations", "rig_tagger_tool", "tagger_window")
 
 
 def reload_all():
@@ -44,5 +44,5 @@ def reload_all():
 
 
 def launch():
-    """Reload everything, then open the Rig Tagger."""
+    """Reload everything, then open the Kotsudo window."""
     reload_all().show_rig_tagger_tool()

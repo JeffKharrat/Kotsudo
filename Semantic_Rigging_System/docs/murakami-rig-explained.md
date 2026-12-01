@@ -14,7 +14,7 @@ Final state (pose check, 290 poses): **21/21 modules within T1**
 ```
 MAYA                                             UNREAL 5.6
 ----                                             ----------
-1. Rig Tagger  (rig_tagger_tool.py)
+1. Kotsudo window  (tagger_window.py, rig_tagger_tool.py)
    tags joint chains as modules
           |
 2. Exporter  (export_rig_manifest.py)

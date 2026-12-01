@@ -2291,16 +2291,18 @@ section[id] { scroll-margin-top: 16px; }
 <!-- ============================================================ TAGGER TOOL -->
 <section class="feature" id="tagger-tool">
   <h2>Tagger tool and Checks</h2>
-  <p class="lead">The Maya window where the artist declares what each part of the rig is, checks what will transfer, and exports.</p>
-  <div class="status"><span class="pill ok">Maya: tested (offscreen UI test)</span></div>
+  <p class="lead">The Maya window where the artist declares what each part of the rig is, checks what will transfer, and exports the rig and its clips.</p>
+  <div class="status"><span class="pill ok">Maya: redesigned 2026-12-01, tested offscreen</span><span class="pill todo">Docking: not tried in interactive Maya yet</span></div>
 
   <h3>What it is in Maya</h3>
-  <p>A window with three tabs, opened from the shelf:</p>
+  <p>A panel opened from the shelf, which docks beside the Channel Box like any Maya panel. A header shows the rig name, its export folder, when it was last exported and checked in Unreal, and one health light. Four tabs follow the pipeline in order:</p>
   <ul>
-    <li><b>Modules</b>: tag joint chains (start and end bone, type, name), see each module's controllers and setup, and export.</li>
-    <li><b>Blendshapes</b>: register blendshape nodes and targets (see <a href="#blendshapes">blendshapes</a>).</li>
-    <li><b>Checks</b>: everything the export will and won't transfer, by severity.</li>
+    <li><b>1 Modules</b>: the rig's modules in build order. Pick one to see its chain, parent, controllers, setup and Unreal result, or tag a new one from the viewport selection.</li>
+    <li><b>2 Blendshapes</b>: which blendshapes go to Unreal (see <a href="#blendshapes">blendshapes</a>).</li>
+    <li><b>3 Check and export</b>: everything that needs a look, by severity, then the export.</li>
+    <li><b>4 Animation</b>: export a clip, and the clips already exported, with re-export.</li>
   </ul>
+  <p>A status line at the bottom says what just happened, instead of a pop-up per message.</p>
 
   <h3>The challenges</h3>
   <ol class="challenges">
@@ -2308,6 +2310,7 @@ section[id] { scroll-margin-top: 16px; }
     <li><b>Problems should show before export</b>, not after a long Unreal build.</li>
     <li><b>Feedback from Unreal</b> should come back to the place where the artist works.</li>
     <li><b>Maya caches old code</b>: after an update, the shelf button ran the previous version, and no poses file was written.</li>
+    <li><b>One crowded page.</b> The first window put the chain form, the tag buttons, a five-column tree, seven buttons, the build order and the export on one tab, with a pop-up for every message. Nothing said what to do next.</li>
   </ol>
 
   <h3>How we solved it</h3>
@@ -2335,8 +2338,39 @@ section[id] { scroll-margin-top: 16px; }
   <div class="sol">
     <div>
       <span class="num">SOLUTION 2</span>
-      <h4>Analyze Scene and the Checks tab</h4>
-      <p><b>Analyze Scene</b> runs the same analysis as the export, without exporting. Each module gets a <b>Controllers</b> branch (pivot, shape, space, groups) and a <b>Setup</b> branch (IK/FK switch, pole vector, curve points, constraints, spaces). The <b>Checks</b> tab lists errors, things to review, and notes, each with its reason.</p>
+      <h4>List and details, tagging from the selection (2026-12-01)</h4>
+      <p>The Modules tab is a list on the left and the picked module on the right: its chain, the module it hangs from, its controllers and setup, and its Unreal result. Right-click a module to select its chain, edit or untag it. Selecting a joint in the viewport highlights its module.</p>
+      <p><b>New module from selection</b> opens a form that follows the viewport selection: select the chain's first and last joint and it shows the chain it found (e.g. "3 joints: L_ArmLeaf1 → L_ArmLeaf2 → L_ArmLeaf3"). Then pick the type. It says what is still missing, and warns when the joints already belong to another module, before anything is tagged. An IK/FK switch shows its FK and IK roots as two more fields, instead of a two-step flow.</p>
+    </div>
+    <figure>
+      <svg class="d" viewBox="0 0 520 230" role="img" aria-label="The Modules tab: a module list in build order on the left; on the right the new-module form filled from the viewport selection, showing the chain found, the type buttons and what is still needed.">
+        <rect class="bx" x="0" y="0" width="520" height="230" rx="6"/>
+        <text x="12" y="20" class="h">murakami</text><text x="508" y="20" text-anchor="end" class="s ut">● 1 to review</text>
+        <line class="lg" x1="0" y1="30" x2="520" y2="30" style="stroke-dasharray:none"/>
+        <text x="12" y="50" class="c">1 Modules</text><text x="92" y="50" class="s">2 Blendshapes</text><text x="186" y="50" class="s">3 Check and export</text><text x="310" y="50" class="s">4 Animation</text>
+        <rect class="bx" x="10" y="62" width="180" height="128" rx="4"/>
+        <text x="20" y="80" class="s">01 ● Spine</text><text x="20" y="98" class="s">02 ● L_ArmLeaf</text><text x="20" y="116" class="s">03 ● L_LegLeaf</text><text x="20" y="134" class="s">04 ● Neck</text><text x="20" y="152" class="s">…</text>
+        <rect class="bu" x="10" y="196" width="180" height="24" rx="4"/><text x="100" y="212" text-anchor="middle" class="s">New module from selection</text>
+        <text x="206" y="78" class="h">New module</text>
+        <text x="206" y="100" class="s">☑ Fill from the viewport selection</text>
+        <text x="206" y="122" class="s">First  L_ArmLeaf1     Last  L_ArmLeaf3</text>
+        <text x="206" y="142" class="s mt">3 joints: L_ArmLeaf1 → L_ArmLeaf2 → L_ArmLeaf3</text>
+        <rect class="bx" x="206" y="152" width="70" height="22" rx="3"/><text x="241" y="167" text-anchor="middle" class="s">FK chain</text>
+        <rect class="bx" x="282" y="152" width="70" height="22" rx="3"/><text x="317" y="167" text-anchor="middle" class="s">IK limb</text>
+        <rect class="bu" x="358" y="152" width="82" height="22" rx="3"/><text x="399" y="167" text-anchor="middle" class="s">IK/FK switch</text>
+        <rect class="bx" x="446" y="152" width="66" height="22" rx="3"/><text x="479" y="167" text-anchor="middle" class="s">Spline IK</text>
+        <text x="206" y="194" class="s">Still needed: the FK chain root, the IK chain root.</text>
+        <rect class="bu" x="424" y="200" width="88" height="22" rx="3"/><text x="468" y="215" text-anchor="middle" class="s">Tag module</text>
+      </svg>
+      <figcaption>Select joints in the viewport; the form follows. Teal: what Maya's selection gave, amber: the tool's actions.</figcaption>
+    </figure>
+  </div>
+
+  <div class="sol">
+    <div>
+      <span class="num">SOLUTION 3</span>
+      <h4>Checks: live where it's quick, a full check on demand</h4>
+      <p>Module and blendshape checks are always up to date, and the health light in the header counts them. The <b>full check</b> runs the same analysis as the export without exporting: it finds each module's <b>Controllers</b> (pivot, shape, space, groups) and <b>Setup</b> (IK/FK switch, pole vector, curve points, constraints, spaces), and what Unreal would get wrong. It takes 17 s on V010, so it doesn't run after every click: it runs from <b>Run full check</b> and at every export. Tab 3 lists errors, things to review and notes, each with its reason. Double-click a row to select its subject. Only errors stop the export with a question.</p>
     </div>
     <figure>
       <div class="tool">
@@ -2350,9 +2384,9 @@ section[id] { scroll-margin-top: 16px; }
 
   <div class="sol">
     <div>
-      <span class="num">SOLUTION 3</span>
+      <span class="num">SOLUTION 4</span>
       <h4>Unreal's verdict comes back into the tool</h4>
-      <p>When a pose report exists next to the export, the tool shows each module's tier in a column, the verdict in a label, and blendshape results per target. <b>Open Pose Report</b> opens the HTML. The export fields (rig name, file name, folder) are remembered between sessions, and after export a summary lists modules, blendshape targets, controller shapes and test poses.</p>
+      <p>When a pose report exists next to the export, the header shows Unreal's verdict, each module's details show its tier, and the Blendshapes tab shows each target's result. <b>Open Unreal report</b> opens the HTML. The export fields (rig name, folder; the file name defaults to the rig name) are remembered between sessions, and after export a summary lists modules, blendshape targets, controller shapes and test poses. The Animation tab lists the clips exported for the rig and flags one the rig was re-exported after.</p>
     </div>
     <figure>
       <svg class="d" viewBox="0 0 520 150" role="img" aria-label="Loop: export from the tagger tool, build in Unreal, the pose report is written next to the export, and the tool reads it back and shows tiers per module.">
@@ -2370,7 +2404,7 @@ section[id] { scroll-margin-top: 16px; }
 
   <div class="sol">
     <div>
-      <span class="num">SOLUTION 4</span>
+      <span class="num">SOLUTION 5</span>
       <h4>The shelf button reloads the code</h4>
       <p>The launcher reloads the tool's modules and clears Python's import caches before opening, so an update is always picked up, including files added after Maya started.</p>
     </div>
@@ -2388,12 +2422,15 @@ section[id] { scroll-margin-top: 16px; }
 
   <h3>How we know it works</h3>
   <ul>
-    <li><code>tests/maya_tool_ui_test.py</code> builds the real window without a screen on a copy of Murakami and checks the tabs, blendshape registration, Analyze Scene, the Setup rows, the Unreal report column, the export summary and the remembered fields.</li>
+    <li><code>tests/maya_tool_ui_test.py</code> builds the real window without a screen on a copy of Murakami and checks the tabs, tagging a module through the form (an FK chain untagged, its ends selected, tagged again: same chain and type), blendshape registration, the full check, the Controllers and Setup rows, the Unreal report in the header and details, the export summary, the exported-clip list and the remembered fields.</li>
+    <li>The Export rig button, run on the same copy, writes the FBX, the test poses and the shapes (14.5 s) without a pop-up when nothing is red. V010, a setup rig, lists its 31 modules read from the setups, with nothing to tag.</li>
   </ul>
 
   <h3>Limits</h3>
   <ul>
     <li>Tagging is manual. A suggestion feature (proposing modules from the scene) would speed up a new character.</li>
+    <li>The tests run without a screen, so docking, the viewport-selection follow and right-click menus have only been exercised in code, not yet in interactive Maya.</li>
+    <li>The full check takes seconds on a big rig, so the health light can't include it until it has run once.</li>
   </ul>
 </section>
 
@@ -2727,6 +2764,7 @@ section[id] { scroll-margin-top: 16px; }
 <footer>
   <p><b>Changelog</b></p>
   <ul>
+    <li>2026-12-01: the Maya tool redesigned: a dockable panel with a rig header and one health light, tabs in pipeline order (Modules, Blendshapes, Check and export, Animation), a module list with details, tagging from the viewport selection, a status line instead of pop-ups, the full check on demand and at export, and the list of exported clips.</li>
     <li>2026-12-01: <b>key copy</b> is the retake method: the animator's own Maya keys go onto the Kotsudo Control Rig from the sidecar alone (no FBX), same frames and tangents, with an Animator layer on top. Each control's channel map is measured on the rig; 14 V010 controls without a clean map get a value per frame. Six V010 clips: every channel matches Maya, bones 0.006–0.044 cm from Maya (M1: 0.28–0.56 cm). M1, M2 and M3 archived; the Kotsudo menu now has two animation steps.</li>
     <li>2026-11-30: three retake methods (step 3b): M1 full control bake, M2 FK layer (one FK control per bone, needs only the FBX), M3 retake window (the bake everywhere, the Kotsudo rig only on chosen frames). Compared on the same edits: the same final clip, different reach (M2 has no IK; M1 and M3 follow the clip's switches). Everything runs from the Kotsudo menu in Unreal (step 3c), with one asset folder per rig.</li>
     <li>2026-11-20: animation on the Control Rig: each Maya clip becomes a locked base layer of control keys plus an additive animator layer (<code>run_anim_layers.py</code>). Five V010 clips checked frame by frame: the transfer adds nothing beyond the rig's own error (worst 0.57 cm, arm ribbons). The setup limb's IK/FK blend now matches Maya mid-switch (was 23 cm off). Same day: exact final export (<code>run_anim_export.py</code>): Maya's bake plus only what the animator layer changes; untouched bones stay Maya's.</li>
