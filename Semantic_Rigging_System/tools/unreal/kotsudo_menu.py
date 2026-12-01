@@ -7,16 +7,14 @@ Adds "Kotsudo" to the Level Editor's main menu bar:
         Build Control Rig...
         Pose check...
       Animation
-        1. Import baked clips...
-        2. Retake method
-             M1  Full control bake...
-             M2  FK layer...
-             M3  Retake window...
-        3. Bake retakes to Anim Sequences (optional)...
+        1. Retake sequences from Maya keys...
+        2. Bake retakes to Anim Sequences (optional)...
       Help
-        Tidy the Anims folder
-        Compare the three retake methods...
+        Import Maya's baked clips (optional)...
         Open the animation plan
+
+The earlier retake methods (M1 full bake, M2 FK layer, M3 retake window) and
+their compare tool are archived in archive/retake_methods.
 
 Each entry opens a small options window (the same settings as the
 constants at the top of the matching run_*.py script), then runs that
@@ -65,95 +63,43 @@ STEPS = {
         "tip": "Compare the open Control Rig with the Maya poses file, pose by pose.",
         "options": [],
     },
-    "import_clips": {
-        "script": "run_anim_import.py",
-        "label": "1. Import baked clips...",
-        "tip": "Import every <rig>.<clip>.anim.fbx exported from Maya as an Anim Sequence and check it "
-               "against Maya's joints. Every retake method starts from these.",
-        "options": [
-            ("ALL_CLIPS", "bool", True, "Every clip next to the rig FBX"),
-        ],
-    },
-    "full_bake": {
-        "script": "run_anim_layers.py",
-        "label": "M1  Full control bake...",
-        "tip": "The Kotsudo rig's own controls hold the clip on every frame (from Maya's control spots, "
-               "needs the .anim.json), with an Animator layer on top. IK, spaces and switches editable.",
+    "key_copy": {
+        "script": "run_anim_keys.py",
+        "label": "1. Retake sequences from Maya keys...",
+        "tip": "Put each clip's own Maya keys on the Kotsudo Control Rig (from the .anim.json, no FBX), "
+               "with an empty Animator layer on top for retakes. Checks every channel and every bone against "
+               "Maya. Open the Kotsudo Control Rig first.",
         "options": [
             ("CLIP_NAMES", "clips", "", "Clips (comma separated, empty = all)"),
             ("ADD_ANIMATOR_LAYER", "bool", True, "Add the Animator layer"),
             ("CHECK", "bool", True, "Check against Maya's joints"),
         ],
     },
-    "fk_layer": {
-        "script": "run_anim_fk_layer.py",
-        "label": "M2  FK layer...",
-        "tip": "One FK control per bone holds the baked clip, with an Animator layer on top. Lightest: "
-               "needs only the baked clip. FK edits only.",
-        "options": [
-            ("CLIP_NAMES", "clips", "", "Clips (comma separated, empty = selected or all)"),
-            ("ADD_ANIMATOR_LAYER", "bool", True, "Add the Animator layer"),
-            ("CHECK", "bool", True, "Check against the bake"),
-            ("REBUILD_FK_RIG", "bool", False, "Rebuild the FK rig (CR_<rig>_FK)"),
-        ],
-    },
-    "window": {
-        "script": "run_anim_window.py",
-        "label": "M3  Retake window...",
-        "tip": "The bake plays everywhere; the Kotsudo rig takes over only on the frames to retake, easing in "
-               "and out. Needs the .anim.json and the Kotsudo Control Rig open.",
-        "options": [
-            ("CLIP_NAMES", "clips", "", "Clips (comma separated, empty = all)"),
-            ("WINDOW_START", "int", -1, "First frame to retake (-1 = middle third)"),
-            ("WINDOW_END", "int", -1, "Last frame to retake"),
-            ("EASE_FRAMES", "int", 3, "Ease frames (bake to rig, and back)"),
-            ("ADD_ANIMATOR_LAYER", "bool", True, "Add the Animator layer"),
-            ("CHECK", "bool", True, "Check against the bake"),
-        ],
-    },
     "final_export": {
         "script": "run_anim_export.py",
-        "label": "3. Bake retakes to Anim Sequences (optional)...",
-        "tip": "Turn each retake sequence into a plain Anim Sequence inside the project (Final folder): the "
-               "bake plus what the Animator layer changes. Only needed to use a retake outside Sequencer "
-               "(Animation Blueprint, Montage...).",
+        "label": "2. Bake retakes to Anim Sequences (optional)...",
+        "tip": "Turn each retake sequence into a plain Anim Sequence inside the project (Final folder). Only "
+               "needed to use a retake outside Sequencer (Animation Blueprint, Montage...). With Maya's baked "
+               "clip imported it is Maya's bake plus the Animator layer, exact.",
         "options": [
             ("CLIP_NAMES", "clips", "", "Clips (comma separated, empty = all)"),
-            ("EXPORT_FULL_BAKE", "bool", True, "M1 retakes (_FullBake)"),
-            ("EXPORT_FK_LAYER", "bool", True, "M2 retakes (_FK)"),
-            ("EXPORT_WINDOW", "bool", True, "M3 retakes (_Window)"),
-            ("CHECK", "bool", True, "Check the result"),
+            ("CHECK", "bool", True, "Check the result against Maya's joints"),
         ],
     },
-    "compare": {
-        "script": "run_retake_compare.py",
-        "label": "Compare the three retake methods...",
-        "tip": "Key the same test edits (head +10 deg, arm 45 deg FK, hand 10 cm IK, nothing) into the "
-               "Animator layer of each clip's M1, M2 and M3 sequences, bake and measure them, then take the "
-               "keys out. Edits span each clip's M3 window. Needs all three sequences, with empty layers. "
-               "Writes <rig>.retake_compare.json next to the .anim.json.",
+    "import_clips": {
+        "script": "run_anim_import.py",
+        "label": "Import Maya's baked clips (optional)...",
+        "tip": "Import every <rig>.<clip>.anim.fbx exported from Maya as an Anim Sequence and check it "
+               "against Maya's joints. Not needed for retakes: it gives the final export Maya's exact bake "
+               "as its base.",
         "options": [
-            ("CLIP_NAMES", "clips", "", "Clips (comma separated, empty = every clip with an M3 sequence)"),
+            ("ALL_CLIPS", "bool", True, "Every clip next to the rig FBX"),
         ],
     },
 }
 
 # Options that map onto one script setting in another form.
-_DERIVED = {
-    "final_export": lambda values: {
-        "METHODS": tuple(m for m, on in (("full_bake", values.pop("EXPORT_FULL_BAKE")),
-                                          ("fk_layer", values.pop("EXPORT_FK_LAYER")),
-                                          ("window", values.pop("EXPORT_WINDOW"))) if on),
-    },
-    "window": lambda values: {"WINDOW": _window(values.pop("WINDOW_START"), values.pop("WINDOW_END"))},
-}
-
-
-def _window(start, end):
-    """(first, last) frame, or None (the script then takes the middle third)."""
-    if start < 0:
-        return None
-    return (start, max(start, end))
+_DERIVED = {}
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +118,7 @@ def _options_class(step_id):
     for attribute, kind, _default, label in STEPS[step_id]["options"]:
         prop_type = {"bool": bool, "int": int}.get(kind, str)
         attributes[attribute.lower()] = unreal.uproperty(prop_type, meta={"DisplayName": label})
-    name = "KotsudoOptions_" + "".join(part.title() for part in step_id.split("_"))
+    name = "KotsudoOptionsV2_" + "".join(part.title() for part in step_id.split("_"))
     cls = unreal.uclass()(type(name, (unreal.Object,), attributes))
     _OPTION_CLASSES[step_id] = cls
     return cls
@@ -251,23 +197,6 @@ def run(step_id, ask=True, **overrides):
         return False
 
 
-def tidy():
-    """Kotsudo > Help > Tidy the Anims folder: for the open Control Rig's mesh."""
-    import sys
-    if PROJECT_ROOT not in sys.path:
-        sys.path.insert(0, PROJECT_ROOT)
-    from rig_builder import anim_paths
-    rigs = unreal.ControlRigBlueprint.get_currently_open_rig_blueprints()
-    mesh = rigs[0].get_preview_mesh() if rigs else None
-    if mesh is None:
-        unreal.EditorDialog.show_message("Kotsudo", "Open the rig's Control Rig first.", unreal.AppMsgType.OK)
-        return
-    unreal.LevelSequenceEditorBlueprintLibrary.close_level_sequence()
-    result = anim_paths.organize(mesh.get_name())
-    unreal.log(f"[Kotsudo] Tidied: {len(result['moved'])} moved, {len(result['deleted'])} deleted, "
-               f"{len(result['failed'])} failed {result['failed']}")
-
-
 def open_docs():
     os.startfile(DOCS)  # noqa: S606 -- opens the plan in the default viewer
 
@@ -309,20 +238,11 @@ def register():
     _step_entry(kotsudo, "Rig", "pose_check")
 
     kotsudo.add_section("Animation", "Animation")
-    _step_entry(kotsudo, "Animation", "import_clips")
-    retake = kotsudo.add_sub_menu(MENU_OWNER, "Animation", "KotsudoRetake", "2. Retake method",
-                                  "Put the clip on controls with an Animator layer for retakes.")
-    retake.add_section("Methods", "Compared in docs/animation-export.md, section 17")
-    _step_entry(retake, "Methods", "full_bake")
-    _step_entry(retake, "Methods", "fk_layer")
-    _step_entry(retake, "Methods", "window")
+    _step_entry(kotsudo, "Animation", "key_copy")
     _step_entry(kotsudo, "Animation", "final_export")
 
     kotsudo.add_section("Help", "Help")
-    _entry(kotsudo, "Help", "Kotsudo_tidy", "Tidy the Anims folder",
-           "Move the open rig's animation assets into /Game/RigBuilder/Anims/<rig>/Clips, Retakes, Rigs "
-           "and Final, and delete leftover check bakes.", "import kotsudo_menu; kotsudo_menu.tidy()")
-    _step_entry(kotsudo, "Help", "compare")
+    _step_entry(kotsudo, "Help", "import_clips")
     _entry(kotsudo, "Help", "Kotsudo_docs", "Open the animation plan",
            "docs/animation-export.md", "import kotsudo_menu; kotsudo_menu.open_docs()")
     menus.refresh_all_widgets()

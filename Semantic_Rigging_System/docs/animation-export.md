@@ -1,6 +1,12 @@
 # Animation export: assessment and plan
 
-**Status (2026-11-20): axis 1 built as a layered workflow:**
+**Status (2026-12-01): key copy is the retake method** (section 18). Each
+clip's own Maya keys go onto the Kotsudo Control Rig from the `.anim.json`
+alone (no FBX), with an Animator layer on top. Every channel matches Maya
+on every frame, and the bones land 0.006–0.04 cm from Maya's joints (M1:
+0.3–0.6 cm). M1, M2 and M3 are archived (`archive/retake_methods`).
+
+**Earlier status (2026-11-20): axis 1 built as a layered workflow:**
 each clip becomes a Level Sequence whose Control Rig track has a locked
 base layer (Maya's control values, per frame) and an additive animator
 layer. Checked on the five V010 clips; the transfer adds nothing beyond the
@@ -673,7 +679,10 @@ does the animator need": axis 1 says a few editable frames on an exact clip;
 axis 2 says the whole animation, editable as in Maya. The edit-equivalence
 test gives axis 2 a direct, falsifiable measure.
 
-## 17. Retake methods compared (plan, 2026-11-24)
+## 17. Retake methods compared (2026-11-24, archived 2026-12-01)
+
+> Archived: replaced by key copy (section 18). The code is in
+> `archive/retake_methods`, out of the Kotsudo menu.
 
 Three ways to retake a baked Maya clip on a layer in Unreal, run on the same
 clips with the same edits and scored with the same numbers. Method 1 is
@@ -869,6 +878,98 @@ same final clip for the same edit.
 
 R1 and R2 don't depend on each other and can be worked on in parallel.
 
+## 18. Key copy: the retake method (built 2026-12-01)
+
+Route C, built. The animator's own Maya keys go onto the Kotsudo Control
+Rig, one Maya key for one Unreal key, with the same tangents, in the base
+layer of the track (locked). An empty additive **Animator** layer sits on
+top for retakes. Only the clip's `.anim.json` is needed.
+
+Code: `rig_builder/anim_keys.py`, runner `run_anim_keys.py` (Kotsudo >
+Animation > 1). Sequence: `/Game/RigBuilder/Anims/<rig>/Retakes/LS_<rig>_<clip>_Keys`.
+
+### How a Maya channel becomes an Unreal channel
+
+A Maya control's channels are relative to its offset group; a Control Rig
+control's value is relative to its offset. The rig builder gives each
+control Maya's rest frame turned by whole quarter turns, so each Maya
+channel lands on one Unreal channel, at most with its sign flipped. On V010,
+for most controls: translate X Y Z -> Location X, -Y, Z; rotate X Y Z ->
+Rotation X, -Y, -Z, in the same order (XYZ).
+
+The map is **measured on the rig, per control**, not assumed
+(`plan_control`). Each Maya channel is moved alone at rest (5 cm, 20°). The
+move goes through the pose-check rule, and the control's value is read
+back. The map is clean when one Unreal channel answers by ±1 and nothing
+else moves. A last probe with all six channels moved together proves the
+rotation order matches too. Then the keys are copied: value × sign,
+slopes × sign.
+
+**Not every control has a clean map.** These get their exact value on every
+frame instead, computed the same way, frame by frame:
+
+* a rest frame a fraction of a degree off a quarter turn (V010: the arm FK,
+  arm IK and bend controls, 0.06–0.4°);
+* a rotation order that differs once the axes are swapped (the leg bend
+  controls; a control set to zxy in Maya, as in the `stress` clip).
+
+They are named in the log with the reason. Fixing them belongs to the rig
+builder (give those controls Maya's exact rest frame, decision 2b), not to
+the copy. On V010 they are only keyed per frame when the clip animates
+them (FirstTestClip: none).
+
+**Channels with no Maya keys** (an animation layer, weighted tangents,
+`stepnext`) take their per-frame values from the sidecar. Animation
+channels (ikFk, space, sliders) are plain numbers, copied as they are.
+
+**Tangents:** every key gets Maya's evaluated slopes as user tangents
+(broken when in ≠ out). Unreal stores tangents per tick, so the slope is
+multiplied by fps ÷ tick rate (`MovieSceneCurveChannelImpl.cpp`). Stepped
+keys become constant keys. Pre and post infinity map to the channel's
+extrapolation.
+
+### How we know it works
+
+Two checks run on every clip:
+
+1. **Channels:** Sequencer evaluates every keyed channel on every frame,
+   compared with the value Maya had. Worst on the six V010 clips:
+   0.00002.
+2. **Bones:** the sequence is baked by Unreal's own evaluation and every
+   bone on every frame is compared with Maya's joints (report
+   `<base>.<clip>.keys_check.json`).
+
+| Clip | Key copy | M1 (archived) |
+|---|---|---|
+| FirstTestClip | 0.006 cm | 0.008 cm |
+| fk_body | 0.044 cm | 0.415 cm |
+| spine | 0.034 cm | 0.467 cm |
+| stress | 0.028 cm | 0.280 cm |
+| world | 0.011 cm | 0.559 cm |
+| ikfk_switch | 0.309 cm | 0.308 cm |
+
+M1 set every control on every frame from Maya's world positions and let
+the rig solve, so it carried the solve's small error. Key copy gives each
+control the number Maya had, so the rig evaluates exactly as Maya did.
+ikfk_switch is the same for both: the IK arm itself is rebuilt slightly
+differently in Unreal (rig fidelity, not the copy).
+
+All six clips build in 16 s.
+
+### Final export (optional)
+
+Kotsudo > Animation > 2 (`run_anim_export.py`) turns a retake sequence into
+`Final/A_<rig>_<clip>_Keys_Final`, for use outside Sequencer:
+
+* when Maya's baked FBX was imported (Help > Import Maya's baked clips):
+  Maya's bake plus what the Animator layer changes, exact (FirstTestClip,
+  empty layer: 0.0003 cm);
+* otherwise the sequence as Unreal plays it (0.04 cm).
+
+A new Anim Sequence takes the project's default frame rate (30 fps) and
+then refuses 24, so the export sets the default to the clip's rate while
+it creates the asset, then puts it back.
+
 ### Using it by hand: the Kotsudo menu
 
 Every step is an entry of the **Kotsudo** menu in the Unreal main menu bar
@@ -881,29 +982,24 @@ Each entry opens a small options window with the settings of its
 |---|---|---|
 | Rig > Build Control Rig... | `run_rig_builder.py` | the Control Rig open |
 | Rig > Pose check... | `run_pose_harness.py` | the Control Rig open, the poses file |
-| Animation > 1. Import baked clips... | `run_anim_import.py` | the clips' `.anim.fbx` (+ `.anim.json` for the check) |
-| Animation > 2. Retake method > M1 Full control bake... | `run_anim_layers.py` | the clips' `.anim.json`, the Kotsudo Control Rig open |
-| Animation > 2. Retake method > M2 FK layer... | `run_anim_fk_layer.py` | the imported baked clips only |
-| Animation > 2. Retake method > M3 Retake window... | `run_anim_window.py` | the clips' `.anim.json`, the Kotsudo Control Rig open |
-| Animation > 3. Bake retakes to Anim Sequences (optional)... | `run_anim_export.py` | a retake sequence; only to use a retake outside Sequencer |
-| Help > Tidy the Anims folder | `anim_paths.organize` | the Control Rig open |
-| Help > Compare the three retake methods... | `run_retake_compare.py` | each clip's three sequences with empty Animator layers |
+| Animation > 1. Retake sequences from Maya keys... | `run_anim_keys.py` | the clips' `.anim.json`, the Kotsudo Control Rig open |
+| Animation > 2. Bake retakes to Anim Sequences (optional)... | `run_anim_export.py` | a retake sequence; only to use a retake outside Sequencer |
+| Help > Import Maya's baked clips (optional)... | `run_anim_import.py` | the clips' `.anim.fbx`; gives step 2 Maya's exact bake |
 
-A demo by hand: open the rig's Control Rig, Kotsudo > Animation > 1, then
-2 > a method, open the sequence it made in Sequencer
-(`/Game/RigBuilder/Anims/<rig>/Retakes`), make the Animator layer active
-and key it. Step 3 is only for using a retake outside Sequencer. The scripts
-still run on their own (VS Code with the Unreal Python extension, or File >
-Execute Python Script), with the same settings as constants at their top.
+A demo by hand: open the rig's Control Rig, Kotsudo > Animation > 1, open
+the sequence it made (`/Game/RigBuilder/Anims/<rig>/Retakes`), make the
+Animator layer active and key it. The scripts still run on their own (VS
+Code with the Unreal Python extension, or File > Execute Python Script),
+with the same settings as constants at their top.
 
 Where the assets go (`rig_builder/anim_paths.py`), one folder per rig:
 
 | Folder | Assets | Made by |
 |---|---|---|
-| `<rig>/Clips` | `A_<rig>_<clip>`: the baked clips from Maya | step 1 |
-| `<rig>/Retakes` | `LS_<rig>_<clip>_FullBake` / `_FK` / `_Window`: open these to retake | step 2 (M1 / M2 / M3) |
-| `<rig>/Rigs` | `CR_<rig>_FK`: the generated FK rig | M2, M3 |
-| `<rig>/Final` | `A_<rig>_<clip>_<method>_Final` | step 3 (optional) |
+| `<rig>/Retakes` | `LS_<rig>_<clip>_Keys`: open these to retake | step 1 |
+| `<rig>/Final` | `A_<rig>_<clip>_Keys_Final` | step 2 (optional) |
+| `<rig>/Clips` | `A_<rig>_<clip>`: Maya's baked clips | Help > Import (optional) |
 
-The checks' bakes go to `<rig>/Temp`, deleted right after. Help > Tidy
-moved the flat layout of before 2026-11-24 into this one.
+The checks' bakes go to `<rig>/Temp`, deleted right after. The archived
+methods' assets (`_FullBake`, `_FK`, `_Window`, `<rig>/Rigs/CR_<rig>_FK`)
+were left in the project.
