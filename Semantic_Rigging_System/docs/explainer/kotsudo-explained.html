@@ -2456,7 +2456,7 @@ section[id] { scroll-margin-top: 16px; }
 <section class="feature" id="animation-export">
   <h2>Animation export</h2>
   <p class="lead">Carry an animation from Maya to Unreal, not only the rig, so it plays the same and an animator can keep editing it in Sequencer.</p>
-  <div class="status"><span class="pill ok">Maya: clip export built, tested on 5 clips</span><span class="pill ok">Unreal: key copy, Maya's keys on the Control Rig, 6 V010 clips checked (2026-12-01)</span><span class="pill ok">Animator layer + final export</span><span class="pill ok">Kotsudo menu in Unreal</span><span class="pill todo">Edit test (same edits in Maya and Unreal): next</span></div>
+  <div class="status"><span class="pill ok">Maya: clip export built, tested on 5 clips</span><span class="pill ok">Unreal: key copy, Maya's keys on the Control Rig, 6 V010 clips checked (2026-12-01)</span><span class="pill ok">Animator layer + final export</span><span class="pill ok">Kotsudo window in Unreal</span><span class="pill todo">Edit test (same edits in Maya and Unreal): next</span></div>
 
   <h3>What it is in Maya</h3>
   <div class="sol" style="border:0;padding-top:0">
@@ -2677,32 +2677,29 @@ section[id] { scroll-margin-top: 16px; }
   <div class="sol">
     <div>
       <span class="num">STEP 6</span>
-      <h4>Usable by hand: the Kotsudo menu</h4>
-      <p>Every step is an entry of a <b>Kotsudo</b> menu in Unreal's main menu bar. Each opens a small options window with the settings of its <code>run_*.py</code> script, then runs it. Results go to the Output Log.</p>
-      <p>A demo by hand: open the rig's Control Rig, run <b>Animation &gt; 1</b>, open the sequence it made (<code>Retakes/LS_&lt;rig&gt;_&lt;clip&gt;_Keys</code>), make the Animator layer active and key it. All six V010 clips build in 16 seconds.</p>
-      <p><b>Animation &gt; 2</b> is optional, only to use a retake outside Sequencer: it bakes the sequence to an Anim Sequence in <code>Final</code>. If Maya's baked FBX was imported (Help menu), it takes Maya's bake and adds only what the Animator layer changes, so untouched bones stay exactly Maya's (0.0003 cm). Without the FBX it bakes the sequence as Unreal plays it (0.04 cm).</p>
-      <p>The scripts still run on their own (VS Code with the Unreal Python extension, or File &gt; Execute Python Script).</p>
+      <h4>Usable by hand: the Kotsudo window (2026-12-01)</h4>
+      <p>Everything runs from one <b>Kotsudo</b> tab in Unreal, opened from a toolbar button. It docks like any editor tab. A header names the rig and says in one line what needs a look.</p>
+      <p><b>1 Rig</b> builds the Control Rig and runs the pose check, with the last verdict and its report. <b>2 Animation</b> lists every clip exported from Maya: its frames, its Maya key count, whether its retake sequence is built, and how close it lands to Maya. Tick clips and click <b>Build retake sequences</b>; <b>Open</b> shows a clip's sequence in Sequencer, ready for keys on the Animator layer. All six V010 clips build in 16 seconds.</p>
+      <p><b>Bake to Anim Sequences</b> is optional, only to use a retake outside Sequencer. If Maya's baked FBX was imported (one more button), it takes Maya's bake and adds only what the Animator layer changes, so untouched bones stay exactly Maya's (0.0003 cm). Without the FBX it bakes the sequence as Unreal plays it (0.04 cm).</p>
+      <p>The window is an Editor Utility Widget filled by Python at runtime. The scripts still run on their own (VS Code with the Unreal Python extension, or File &gt; Execute Python Script).</p>
     </div>
     <figure>
-      <svg class="d" viewBox="0 0 520 230" role="img" aria-label="The Kotsudo menu: Rig (Build Control Rig, Pose check), Animation (1 Retake sequences from Maya keys, 2 Bake retakes to Anim Sequences, optional), Help (Import Maya's baked clips, optional; Open the animation plan).">
-        <rect class="bx" x="0" y="0" width="330" height="226" rx="5"/>
-        <text x="14" y="22" class="h">Kotsudo</text>
-        <text x="14" y="46" class="s">RIG</text>
-        <text x="24" y="64" class="c">Build Control Rig...</text>
-        <text x="24" y="82" class="c">Pose check...</text>
-        <text x="14" y="106" class="s">ANIMATION</text>
-        <rect class="bu" x="18" y="113" width="300" height="22" rx="3"/>
-        <text x="24" y="128" class="c">1. Retake sequences from Maya keys...</text>
-        <text x="24" y="152" class="c">2. Bake retakes to Anim Seq. (optional)</text>
-        <text x="14" y="176" class="s">HELP</text>
-        <text x="24" y="194" class="c">Import Maya's baked clips (optional)</text>
-        <text x="24" y="212" class="c">Open the animation plan</text>
-        <path class="lu" d="M320,124 H360" marker-end="url(#arr-u)"/>
-        <rect class="bu" x="364" y="96" width="156" height="56" rx="5"/>
-        <text x="442" y="118" text-anchor="middle" class="s">LS_&lt;rig&gt;_&lt;clip&gt;_Keys</text>
-        <text x="442" y="136" text-anchor="middle" class="s">base + Animator layer</text>
+      <svg class="d" viewBox="0 0 520 250" role="img" aria-label="The Kotsudo window in Unreal: a header with the rig and what needs a look, tabs Rig and Animation, and the clip list with each clip's frames, Maya keys, sequence state and check against Maya, then the Build retake sequences button and a status line.">
+        <rect class="bx" x="0" y="0" width="520" height="250" rx="6"/>
+        <text x="12" y="20" class="h">Kotsudo</text><text x="74" y="20" class="s">murakami_v010</text>
+        <text x="508" y="20" text-anchor="end" class="s wt">● 1 clip off Maya</text>
+        <text x="12" y="38" class="s">Control Rig  …/murakami_v010_CtrlRig</text>
+        <rect class="bx" x="10" y="48" width="60" height="20" rx="3"/><text x="40" y="62" text-anchor="middle" class="s">1 Rig</text>
+        <rect class="bu" x="74" y="48" width="86" height="20" rx="3"/><text x="117" y="62" text-anchor="middle" class="s">2 Animation</text>
+        <text x="30" y="88" class="s mt">Clip</text><text x="140" y="88" class="s mt">Frames</text><text x="200" y="88" class="s mt">Maya keys</text><text x="270" y="88" class="s mt">Sequence</text><text x="370" y="88" class="s mt">Check vs Maya</text>
+        <text x="14" y="108" class="s">☑ FirstTestClip</text><text x="140" y="108" class="s">0–20</text><text x="200" y="108" class="s">904</text><text x="270" y="108" class="s">built 13:55</text><text x="370" y="108" class="s ut">T1, 0.006 cm</text>
+        <text x="14" y="126" class="s">☑ fk_body</text><text x="140" y="126" class="s">0–48</text><text x="200" y="126" class="s">260</text><text x="270" y="126" class="s">built 13:54</text><text x="370" y="126" class="s ut">T1, 0.044 cm</text>
+        <text x="14" y="144" class="s">☑ ikfk_switch</text><text x="140" y="144" class="s">0–48</text><text x="200" y="144" class="s">158</text><text x="270" y="144" class="s">built 13:54</text><text x="370" y="144" class="s wt">above T1, 0.309 cm</text>
+        <text x="14" y="162" class="s">☐ spine</text><text x="140" y="162" class="s">0–48</text><text x="200" y="162" class="s">95</text><text x="270" y="162" class="s">not built</text><text x="370" y="162" class="s">not checked</text>
+        <rect class="bu" x="330" y="180" width="180" height="24" rx="3"/><text x="420" y="196" text-anchor="middle" class="s">Build 3 retake sequence(s)</text>
+        <text x="12" y="232" class="s">1 retake sequence(s) built in 3 s. Farthest from Maya: T1, 0.006 cm.</text>
       </svg>
-      <figcaption>The menu, as in the editor. Step 1 makes one sequence per clip in <code>/Game/RigBuilder/Anims/&lt;rig&gt;/Retakes</code>.</figcaption>
+      <figcaption>The Animation tab (illustration with V010's measured values). Tick clips, build, open one in Sequencer. The last line is the status line.</figcaption>
     </figure>
   </div>
 
@@ -2764,6 +2761,7 @@ section[id] { scroll-margin-top: 16px; }
 <footer>
   <p><b>Changelog</b></p>
   <ul>
+    <li>2026-12-01: a Kotsudo window in Unreal replaces the drop-down menu: one dockable tab with the rig, the pose check, every clip's state, and the build and bake buttons (opened from a toolbar button).</li>
     <li>2026-12-01: the Maya tool redesigned: a dockable panel with a rig header and one health light, tabs in pipeline order (Modules, Blendshapes, Check and export, Animation), a module list with details, tagging from the viewport selection, a status line instead of pop-ups, the full check on demand and at export, and the list of exported clips.</li>
     <li>2026-12-01: <b>key copy</b> is the retake method: the animator's own Maya keys go onto the Kotsudo Control Rig from the sidecar alone (no FBX), same frames and tangents, with an Animator layer on top. Each control's channel map is measured on the rig; 14 V010 controls without a clean map get a value per frame. Six V010 clips: every channel matches Maya, bones 0.006–0.044 cm from Maya (M1: 0.28–0.56 cm). M1, M2 and M3 archived; the Kotsudo menu now has two animation steps.</li>
     <li>2026-11-30: three retake methods (step 3b): M1 full control bake, M2 FK layer (one FK control per bone, needs only the FBX), M3 retake window (the bake everywhere, the Kotsudo rig only on chosen frames). Compared on the same edits: the same final clip, different reach (M2 has no IK; M1 and M3 follow the clip's switches). Everything runs from the Kotsudo menu in Unreal (step 3c), with one asset folder per rig.</li>

@@ -970,27 +970,45 @@ A new Anim Sequence takes the project's default frame rate (30 fps) and
 then refuses 24, so the export sets the default to the clip's rate while
 it creates the asset, then puts it back.
 
-### Using it by hand: the Kotsudo menu
+### Using it by hand: the Kotsudo window
 
-Every step is an entry of the **Kotsudo** menu in the Unreal main menu bar
-(`tools/unreal/kotsudo_menu.py`, loaded at editor start by the project's
-`Content/Python/init_unreal.py`; a copy is in `tools/unreal/init_unreal.py`).
-Each entry opens a small options window with the settings of its
-`run_*.py` script, then runs it; results go to the Output Log.
+Every step runs from the **Kotsudo window**, a dockable editor tab
+(`tools/unreal/kotsudo_window.py`). Open it with the **Kotsudo** button in the
+Level Editor toolbar, or Kotsudo > Open the Kotsudo window. Both are added at
+editor start by the project's `Content/Python/init_unreal.py` (a copy is in
+`tools/unreal/init_unreal.py`), which also refills a Kotsudo tab the editor
+layout restored.
 
-| Menu | Script | Needs |
+* **Header:** the Control Rig worked on (Use open Control Rig remembers the
+  one open in the editor), the rig's file folder, and one line saying what
+  needs a look (pose check above T1, clips not built, clips off Maya).
+* **1 Rig:** Build Control Rig (with or without the pose check, with or
+  without Maya's materials), Run pose check, the last verdict and Open report.
+* **2 Animation:** every clip next to the rig FBX with its frames, its Maya
+  key count, whether its retake sequence is built (and whether the clip was
+  re-exported since), and its check against Maya. Tick clips, then Build
+  retake sequences (step 1 above), or Bake to Anim Sequences (optional), or
+  Import Maya's baked FBX (optional). Open shows a clip's sequence in
+  Sequencer.
+* **Status line:** what the last action did (e.g. "1 retake sequence(s) built
+  in 3 s. Farthest from Maya: T1, 0.006 cm").
+
+| Button | Script | Needs |
 |---|---|---|
-| Rig > Build Control Rig... | `run_rig_builder.py` | the Control Rig open |
-| Rig > Pose check... | `run_pose_harness.py` | the Control Rig open, the poses file |
-| Animation > 1. Retake sequences from Maya keys... | `run_anim_keys.py` | the clips' `.anim.json`, the Kotsudo Control Rig open |
-| Animation > 2. Bake retakes to Anim Sequences (optional)... | `run_anim_export.py` | a retake sequence; only to use a retake outside Sequencer |
-| Help > Import Maya's baked clips (optional)... | `run_anim_import.py` | the clips' `.anim.fbx`; gives step 2 Maya's exact bake |
+| Rig > Build Control Rig | `run_rig_builder.py` | the rig's Control Rig chosen |
+| Rig > Run pose check | `run_pose_harness.py` | the poses file next to the FBX |
+| Animation > Build retake sequences | `run_anim_keys.py` | the clips' `.anim.json` |
+| Animation > Bake to Anim Sequences | `run_anim_export.py` | a retake sequence; only to use a retake outside Sequencer |
+| Animation > Import Maya's baked FBX | `run_anim_import.py` | the clips' `.anim.fbx`; gives the bake Maya's exact pose |
 
-A demo by hand: open the rig's Control Rig, Kotsudo > Animation > 1, open
-the sequence it made (`/Game/RigBuilder/Anims/<rig>/Retakes`), make the
-Animator layer active and key it. The scripts still run on their own (VS
-Code with the Unreal Python extension, or File > Execute Python Script),
-with the same settings as constants at their top.
+How it is made: an Editor Utility Widget asset (`/Game/RigBuilder/Tools/EUW_Kotsudo`)
+whose widget tree is one empty vertical box, made by the script. Python fills it
+at runtime. Each button or checkbox calls a small Unreal handler object by
+function name: a plain Python callback bound to a widget event is dropped at
+the next garbage collection. The scripts still run on their own (VS Code with
+the Unreal Python extension, or File > Execute Python Script), with the same
+settings as constants at their top; `kotsudo_menu.run(step, ask=False, ...)`
+runs one with other settings.
 
 Where the assets go (`rig_builder/anim_paths.py`), one folder per rig:
 

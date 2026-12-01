@@ -1,26 +1,21 @@
-"""The Kotsudo menu in the Unreal editor: every pipeline step, run by hand.
+"""The pipeline steps for the Kotsudo window, and how the window is opened.
 
-Adds "Kotsudo" to the Level Editor's main menu bar:
+The steps are run from the Kotsudo window (kotsudo_window.py), a dockable
+editor tab. This file adds what opens it:
 
-    Kotsudo
-      Rig
-        Build Control Rig...
-        Pose check...
-      Animation
-        1. Retake sequences from Maya keys...
-        2. Bake retakes to Anim Sequences (optional)...
-      Help
-        Import Maya's baked clips (optional)...
-        Open the animation plan
+    a "Kotsudo" button in the Level Editor toolbar
+    Kotsudo (main menu bar)
+      Open the Kotsudo window
+      Open the animation plan
+
+``run(step_id, ask=False, **settings)`` runs a step's run_*.py script with the
+given settings (the constants at the top of the script); ``ask=True`` shows
+the step's options in a dialog first. Results go to the Output Log; errors
+also show in a message box. The scripts stay usable on their own (File >
+Execute Python Script, or VS Code).
 
 The earlier retake methods (M1 full bake, M2 FK layer, M3 retake window) and
 their compare tool are archived in archive/retake_methods.
-
-Each entry opens a small options window (the same settings as the
-constants at the top of the matching run_*.py script), then runs that
-script's main(). Results go to the Output Log, as when the script is run
-directly; errors also show in a message box. The scripts stay usable on
-their own (File > Execute Python Script).
 
 Set up once: add this file's folder to the editor's Python path and call
 ``register()`` at startup, e.g. a project ``Content/Python/init_unreal.py``:
@@ -29,6 +24,9 @@ Set up once: add this file's folder to the editor's Python path and call
     sys.path.append(r"E:/Kotsudo/Semantic_Rigging_System/tools/unreal")
     import kotsudo_menu
     kotsudo_menu.register()
+
+and, a few editor frames later, ``kotsudo_window.rebuild_if_open()`` (a tab
+restored by the editor layout comes back empty).
 """
 
 import importlib.util
@@ -217,14 +215,19 @@ def _entry(menu, section, name, label, tip, command, enabled=True):
     menu.add_menu_entry(section, entry)
 
 
-def _step_entry(menu, section, step_id):
-    step = STEPS[step_id]
-    _entry(menu, section, f"Kotsudo_{step_id}", step["label"], step["tip"],
-           f"import kotsudo_menu; kotsudo_menu.run('{step_id}')")
+def open_window():
+    """Open the Kotsudo window (a fresh copy of its code)."""
+    import importlib
+    import kotsudo_window
+    importlib.reload(kotsudo_window)
+    return kotsudo_window.open_window()
+
+
+_OPEN = "import kotsudo_menu; kotsudo_menu.open_window()"
 
 
 def register():
-    """Add (or rebuild) the Kotsudo menu in the main menu bar."""
+    """Add (or rebuild) the Kotsudo menu and toolbar button."""
     menus = unreal.ToolMenus.get()
     main_menu = menus.find_menu("LevelEditor.MainMenu")
     if main_menu is None:
@@ -232,19 +235,22 @@ def register():
         return None
     menus.unregister_owner_by_name(MENU_OWNER)
     kotsudo = main_menu.add_sub_menu(MENU_OWNER, "", "Kotsudo", "Kotsudo", "Maya rig and animation to Control Rig")
-
-    kotsudo.add_section("Rig", "Rig")
-    _step_entry(kotsudo, "Rig", "build_rig")
-    _step_entry(kotsudo, "Rig", "pose_check")
-
-    kotsudo.add_section("Animation", "Animation")
-    _step_entry(kotsudo, "Animation", "key_copy")
-    _step_entry(kotsudo, "Animation", "final_export")
-
-    kotsudo.add_section("Help", "Help")
-    _step_entry(kotsudo, "Help", "import_clips")
-    _entry(kotsudo, "Help", "Kotsudo_docs", "Open the animation plan",
+    kotsudo.add_section("Kotsudo", "Kotsudo")
+    _entry(kotsudo, "Kotsudo", "Kotsudo_window", "Open the Kotsudo window",
+           "Build the Control Rig, check it, and make retake sequences from Maya's clips, in one window.", _OPEN)
+    _entry(kotsudo, "Kotsudo", "Kotsudo_docs", "Open the animation plan",
            "docs/animation-export.md", "import kotsudo_menu; kotsudo_menu.open_docs()")
+
+    toolbar = menus.extend_menu("LevelEditor.LevelEditorToolBar.User")
+    entry = unreal.ToolMenuEntry(name="Kotsudo_toolbar", type=unreal.MultiBlockType.TOOL_BAR_BUTTON)
+    entry.set_label("Kotsudo")
+    entry.set_tool_tip("Open the Kotsudo window")
+    try:
+        entry.set_icon("EditorStyle", "ClassIcon.ControlRigBlueprint")
+    except Exception:
+        pass
+    entry.set_string_command(unreal.ToolMenuStringCommandType.PYTHON, "", _OPEN)
+    toolbar.add_menu_entry("Kotsudo", entry)
     menus.refresh_all_widgets()
-    unreal.log("[Kotsudo] Menu ready: Kotsudo in the main menu bar.")
+    unreal.log("[Kotsudo] Kotsudo window: toolbar button and Kotsudo > Open the Kotsudo window.")
     return kotsudo
