@@ -254,6 +254,8 @@ section[id] { scroll-margin-top: 16px; }
   <ol>
     <li><a href="#pose-check">Pose check</a></li>
     <li><a href="#graph-layout">Graph layout</a></li>
+    <li><a href="#controller-shapes">Controller shapes</a></li>
+    <li><a href="#shared-functions">Shared functions</a></li>
     <li><a href="#tagger-tool">Tagger tool and Checks</a></li>
     <li><a href="#unreal-todo">Not yet run in Unreal</a></li>
   </ol>
@@ -1190,7 +1192,7 @@ section[id] { scroll-margin-top: 16px; }
 <section class="feature" id="space-switching">
   <h2>Space switching</h2>
   <p class="lead">A controller follows a different thing depending on a choice: a hand that follows the World, the Chest or the Head.</p>
-  <div class="status"><span class="pill ok">Maya: tested</span><span class="pill ok">Offline: tested</span><span class="pill todo">Unreal: not run yet</span><span class="pill">Murakami has none; tested on a synthetic rig</span></div>
+  <div class="status"><span class="pill ok">Maya: tested</span><span class="pill ok">Offline: tested</span><span class="pill ok">Unreal: in use on V11 (enum switches, pose check within T1)</span></div>
 
   <h3>What it is in Maya</h3>
   <div class="sol" style="border:0;padding-top:0">
@@ -1231,7 +1233,7 @@ section[id] { scroll-margin-top: 16px; }
     <li><b>Targets aren't always controllers.</b> A space can be a joint, a locator hidden under a joint, or a locator in the world.</li>
     <li><b>Each space has its own offset.</b> Maya stores one offset per target, and they don't have to agree. On Murakami's toe, switching IK → FK moves it 1.011 cm in Maya itself. Unreal's "maintain offset" only remembers one.</li>
     <li><b>Not every space is a full parent space.</b> Some take only the rotation (orient: "the head keeps looking where the body points") or only the position (point).</li>
-    <li><b>Murakami has no space switch</b>, so it couldn't be the test.</li>
+    <li><b>Murakami has no space switch</b>, so it couldn't be the test. V11 has about forty enum space switches; they run in Unreal since 2026-12-04, as calls of one <a href="#shared-functions">shared function</a>.</li>
   </ol>
 
   <h3>How we solved it</h3>
@@ -2087,7 +2089,7 @@ section[id] { scroll-margin-top: 16px; }
 <section class="feature" id="pose-check">
   <h2>Pose check</h2>
   <p class="lead">The answer key: the same control moves are applied in Maya and in Unreal, and every joint and blendshape weight is compared.</p>
-  <div class="status"><span class="pill ok">Unreal: in use (Murakami 21/21 within T1)</span></div>
+  <div class="status"><span class="pill ok">Unreal: in use (Murakami 21/21, V11 31/31 within T1)</span></div>
 
   <h3>What it is</h3>
   <p>At export, Maya records a set of test poses (<code>murakami.poses.json</code>). After the build, Unreal replays each pose on the new rig and compares. The result is a verdict line, a report with per-module tiers, the worst poses, and a comparison with the previous run.</p>
@@ -2191,6 +2193,7 @@ section[id] { scroll-margin-top: 16px; }
         <li>each module is marked better, WORSE, mixed or same against the previous run;</li>
         <li>near-straight limbs show raw and unexplained errors side by side.</li>
       </ul>
+      <p><b>Ribbons on a straight limb</b> (2026-12-04). A ribbon joint sits on a blend of points that follow the knee or elbow, with weights from 0 to 1 that add up to 1. So it can't move further than the knee does, and the part of the knee's error the reach explains is allowed for the ribbon joints too. Before, V11's four ribbons showed "above T1" (up to 0.49 cm) on straight poses while their knees and elbows scored T1. The same rule now runs in the animation check.</p>
     </div>
     <figure>
       <div class="log">VERDICT: 21/21 module(s) within T1<br>  Spine        T1  0.056 cm  0.05°<br>  L_ArmLeaf    T1  (near-straight: elbow 0.39 cm raw, explained)<br>  PetalPurple  T0<br>vs previous: L_LegLeafToe better</div>
@@ -2201,6 +2204,7 @@ section[id] { scroll-margin-top: 16px; }
   <h3>How we know it works</h3>
   <ul>
     <li>Offline tests of the scoring, including a fake 0.3 cm error on a bent arm that still scores 0.299 (the straight-limb allowance doesn't hide real errors).</li>
+    <li>V11 (2026-12-04): 27/31 → 31/31 modules within T1 once the ribbons were scored this way. What stays unexplained on the straight poses is at most 0.003 cm.</li>
     <li>It found every bug in this document's earlier sections; each fix was confirmed by a better pose report.</li>
   </ul>
 
@@ -2285,6 +2289,188 @@ section[id] { scroll-margin-top: 16px; }
   <h3>Limits</h3>
   <ul>
     <li>Sizes are estimates, so spacing is generous rather than tight.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ CONTROLLER SHAPES -->
+<section class="feature" id="controller-shapes">
+  <h2>Controller shapes</h2>
+  <p class="lead">Each Maya controller curve becomes one smooth tube mesh in Unreal, so a circle looks like a ring, not a chain of boxes.</p>
+  <div class="status"><span class="pill ok">Maya: tested</span><span class="pill ok">Unreal: in use (V11)</span></div>
+
+  <h3>What it is in Maya</h3>
+  <p>Animators grab controllers drawn as <b>curves</b>: circles, arrows, boxes. A curve is only a line. Unreal draws a control's shape with a <b>mesh</b> (a surface made of triangles), so every curve has to become a thin surface that follows it.</p>
+
+  <h3>The challenges</h3>
+  <ol class="challenges">
+    <li><b>The old shapes were stacked boxes.</b> One box per curve segment: gaps and overlaps at every corner, a blocky circle.</li>
+    <li><b>About a hundred controllers on screen.</b> A heavy mesh per controller would slow the viewport.</li>
+    <li><b>Old shapes stuck after a re-export.</b> Unreal reuses a shape it already imported, and Maya kept running the exporter code it had loaded earlier.</li>
+  </ol>
+
+  <h3>How we solved it</h3>
+
+  <div class="sol">
+    <div>
+      <span class="num">SOLUTION 1</span>
+      <h4>One continuous tube</h4>
+      <p>Around each point of the curve the exporter places a <b>ring</b> of 8 points. Neighbouring segments share their ring, so the surface has no gaps. Each ring is turned as little as possible from the previous one, so the tube doesn't twist. On a closed loop, any twist left over at the end is spread evenly around it.</p>
+      <p>At a sharp corner the ring is stretched a little (at most 3 times) so the tube keeps its thickness. Points where the curve barely turns (under 0.5°) are dropped. Open ends get a cap. Edges are shaded smooth up to 60°, so a ring looks round while a box keeps its corners.</p>
+    </div>
+    <figure>
+      <svg class="d" viewBox="0 0 520 200" role="img" aria-label="Before: a circle drawn as separate boxes with gaps at the joins. After: one tube with shared rings, no gaps.">
+        <text x="125" y="18" text-anchor="middle" class="h wt">Before: one box per segment</text>
+        <g transform="translate(125,110)">
+          <rect x="-12" y="-72" width="24" height="10" rx="1" class="bx" style="stroke:var(--warn)" transform="rotate(0)"/>
+          <rect x="-12" y="-72" width="24" height="10" rx="1" class="bx" style="stroke:var(--warn)" transform="rotate(45)"/>
+          <rect x="-12" y="-72" width="24" height="10" rx="1" class="bx" style="stroke:var(--warn)" transform="rotate(90)"/>
+          <rect x="-12" y="-72" width="24" height="10" rx="1" class="bx" style="stroke:var(--warn)" transform="rotate(135)"/>
+          <rect x="-12" y="-72" width="24" height="10" rx="1" class="bx" style="stroke:var(--warn)" transform="rotate(180)"/>
+          <rect x="-12" y="-72" width="24" height="10" rx="1" class="bx" style="stroke:var(--warn)" transform="rotate(225)"/>
+          <rect x="-12" y="-72" width="24" height="10" rx="1" class="bx" style="stroke:var(--warn)" transform="rotate(270)"/>
+          <rect x="-12" y="-72" width="24" height="10" rx="1" class="bx" style="stroke:var(--warn)" transform="rotate(315)"/>
+        </g>
+        <text x="390" y="18" text-anchor="middle" class="h ot">After: one tube</text>
+        <circle cx="390" cy="110" r="67" style="fill:none;stroke:var(--ue);stroke-width:10;stroke-opacity:.55"/>
+        <circle cx="390" cy="110" r="67" class="lu" style="stroke-width:1"/>
+        <g class="dot-u"><circle cx="390" cy="43" r="3"/><circle cx="437" cy="63" r="3"/><circle cx="457" cy="110" r="3"/><circle cx="437" cy="157" r="3"/><circle cx="390" cy="177" r="3"/><circle cx="343" cy="157" r="3"/><circle cx="323" cy="110" r="3"/><circle cx="343" cy="63" r="3"/></g>
+        <text x="390" y="114" text-anchor="middle" class="s">rings shared</text>
+      </svg>
+      <figcaption>Red: the old boxes, with gaps where they meet. Amber: one tube; each dot is a ring shared by the two segments beside it.</figcaption>
+    </figure>
+  </div>
+
+  <div class="sol">
+    <div>
+      <span class="num">SOLUTION 2</span>
+      <h4>New shapes always reach Unreal</h4>
+      <p>Each shape has an id made from its points. The id now also holds the <b>tube version</b>, so a new way of making tubes gives new ids, and Unreal imports the new shapes instead of reusing old ones.</p>
+      <p>Opening the Kotsudo window in Maya now reloads every exporter file from disk first. Before, the shelf button reloaded only the window, so a re-export could still run the old exporter.</p>
+    </div>
+    <figure>
+      <div class="log">shape id = hash("tube2:" + points)<br>tube version 1 → 2: every shape re-imported once</div>
+      <figcaption>A one-time cost: on V11 the first build after the change spent 86 s importing the new shapes.</figcaption>
+    </figure>
+  </div>
+
+  <h3>How we know it works</h3>
+  <ul>
+    <li>V11 re-exported and rebuilt: the controllers show as smooth rings and arrows.</li>
+    <li>The tube maths runs in plain Python in Maya (<code>tools/maya/shape_tube.py</code>), checked on open and closed curves, sharp corners and straight runs.</li>
+  </ul>
+
+  <h3>Limits</h3>
+  <ul>
+    <li>8 sides per ring: enough at controller size. A very large shape seen up close can still look faceted.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ SHARED FUNCTIONS -->
+<section class="feature" id="shared-functions">
+  <h2>Shared functions</h2>
+  <p class="lead">Maths that repeats across the rig is built once, as a Control Rig <b>function</b> in one shared asset, and every place that needs it calls it. Fewer nodes, faster builds, one place to read the maths.</p>
+  <div class="status"><span class="pill ok">Unreal: in use (V11)</span></div>
+
+  <h3>What it is</h3>
+  <p>A ribbon joint, an enum space switch and a length-driven offset group each need the same chain of maths nodes every time. Only the numbers change. Before, the builder placed a full copy of the chain for every joint and control: V11 had 3,455 nodes, and the build took 504 s on a rebuild.</p>
+  <p>A <b>function</b> in Control Rig is a small graph with inputs, like a recipe. The rig places one <b>call</b> node and fills in its inputs.</p>
+
+  <h3>The challenges</h3>
+  <ol class="challenges">
+    <li><b>The rig must stay exact.</b> A function has to give the same numbers as the copies it replaces.</li>
+    <li><b>One function for every rig.</b> Nothing inside it may name a bone or control of one particular rig.</li>
+    <li><b>Unreal deletes calls with their function.</b> Removing a function from a library deletes every call to it, in every rig. Rebuilding it in place would break the other rigs.</li>
+  </ol>
+
+  <h3>How we solved it</h3>
+
+  <div class="sol">
+    <div>
+      <span class="num">SOLUTION 1</span>
+      <h4>Three functions, everything rig-specific as inputs</h4>
+      <ul>
+        <li><code>Kotsudo_StripPin&lt;N&gt;</code>: a ribbon joint. Inputs: the strip's N columns, their weights at the joint, the joint's offset, and the bone to set.</li>
+        <li><code>Kotsudo_Space_&lt;Constraint&gt;_&lt;N&gt;</code>: an enum space switch. Inputs: the controller's space value, the N targets, and the value that picks each one.</li>
+        <li><code>Kotsudo_DrivenTranslate</code>: an offset group moved by one slider. Inputs: the slider, the factor per axis, and the group.</li>
+      </ul>
+      <p>Bones and controls come in as inputs, so any rig can call the same function.</p>
+    </div>
+    <figure>
+      <svg class="d" viewBox="0 0 520 190" role="img" aria-label="Before: every ribbon joint has its own copy of about 50 maths nodes. After: one function in the shared library, and each joint is one call node.">
+        <text x="120" y="18" text-anchor="middle" class="h wt">Before: a copy per joint</text>
+        <g>
+          <rect class="bx" x="20" y="34" width="200" height="34" rx="4" style="stroke:var(--warn)"/><text x="120" y="56" text-anchor="middle" class="s">joint 1: ~50 nodes</text>
+          <rect class="bx" x="20" y="76" width="200" height="34" rx="4" style="stroke:var(--warn)"/><text x="120" y="98" text-anchor="middle" class="s">joint 2: ~50 nodes</text>
+          <rect class="bx" x="20" y="118" width="200" height="34" rx="4" style="stroke:var(--warn)"/><text x="120" y="140" text-anchor="middle" class="s">joint 3: ~50 nodes</text>
+          <text x="120" y="176" text-anchor="middle" class="s">… × 40 joints</text>
+        </g>
+        <text x="390" y="18" text-anchor="middle" class="h ot">After: one function, many calls</text>
+        <rect class="bu" x="300" y="34" width="180" height="40" rx="5"/><text x="390" y="52" text-anchor="middle">Kotsudo_StripPin5</text><text x="390" y="67" text-anchor="middle" class="s">in Kotsudo_Functions</text>
+        <rect class="bu" x="270" y="120" width="70" height="28" rx="4"/><text x="305" y="138" text-anchor="middle" class="s">call</text>
+        <rect class="bu" x="355" y="120" width="70" height="28" rx="4"/><text x="390" y="138" text-anchor="middle" class="s">call</text>
+        <rect class="bu" x="440" y="120" width="70" height="28" rx="4"/><text x="475" y="138" text-anchor="middle" class="s">call</text>
+        <path class="lu" d="M305,117 L360,77 M390,117 V77 M475,117 L420,77" marker-end="url(#arr-u)"/>
+        <text x="390" y="176" text-anchor="middle" class="s">each call holds only its own numbers</text>
+      </svg>
+      <figcaption>Red: the old copies. Amber: one shared function; each joint keeps a single call node.</figcaption>
+    </figure>
+  </div>
+
+  <div class="sol">
+    <div>
+      <span class="num">SOLUTION 2</span>
+      <h4>One library for every rig, never edited in place</h4>
+      <p>The functions live in one Control Rig asset, <code>/Game/RigBuilder/Kotsudo_Functions</code>, marked <b>public</b> so other rigs can call them. Each built rig calls into it instead of keeping its own copy.</p>
+      <p>A function's name ends with a <b>fingerprint</b>: a short code computed from its nodes and links, like <code>Kotsudo_StripPin5_3f9a1c</code>. A build makes the function, reads its fingerprint, and:</p>
+      <ul>
+        <li><b>same fingerprint already in the library</b> (same maths): uses that one and throws the new copy away;</li>
+        <li><b>new fingerprint</b> (the maths changed): adds it as a new function. Rigs built earlier keep calling the old one until they are rebuilt.</li>
+      </ul>
+      <p>So the library only ever grows, and no rig ever loses a call.</p>
+    </div>
+    <figure>
+      <svg class="d" viewBox="0 0 520 170" role="img" aria-label="Two rigs, V11 and another rig, both call the same functions in Kotsudo_Functions. A changed function gets a new fingerprint and sits beside the old one.">
+        <rect class="bu" x="180" y="20" width="160" height="130" rx="6"/><text x="260" y="40" text-anchor="middle">Kotsudo_Functions</text>
+        <text x="260" y="66" text-anchor="middle" class="s">StripPin5_3f9a1c</text>
+        <text x="260" y="86" text-anchor="middle" class="s">Space_ParentConstraint_5_…</text>
+        <text x="260" y="106" text-anchor="middle" class="s">DrivenTranslate_…</text>
+        <text x="260" y="134" text-anchor="middle" class="s wt">StripPin5_b07e21 (newer maths)</text>
+        <rect class="bm" x="10" y="45" width="110" height="34" rx="5"/><text x="65" y="67" text-anchor="middle">V11 rig</text>
+        <rect class="bm" x="10" y="100" width="110" height="34" rx="5"/><text x="65" y="122" text-anchor="middle">next rig</text>
+        <path class="lu" d="M120,62 C150,62 150,66 177,66" marker-end="url(#arr-u)"/>
+        <path class="lu" d="M120,117 C150,117 150,70 177,68" marker-end="url(#arr-u)"/>
+        <text x="430" y="70" text-anchor="middle" class="s">same maths →</text><text x="430" y="86" text-anchor="middle" class="s">same function</text>
+        <text x="430" y="120" text-anchor="middle" class="s">changed maths →</text><text x="430" y="136" text-anchor="middle" class="s">a new one beside it</text>
+      </svg>
+      <figcaption>Teal boxes: built rigs. Amber: the shared library. Removing a function would delete its calls in every rig, so a changed function is added, never replaced.</figcaption>
+    </figure>
+  </div>
+
+  <h3>How we know it works</h3>
+  <ul>
+    <li>Each function was switched on and off on the same V11 rig asset: the pose check gave identical numbers both ways.</li>
+    <li>Two V11 copies built one after the other: the first made 7 functions in the library, the second made none and called the same 7. Both pose checks: 31/31 within T1.</li>
+    <li>Measured on V11 (whole build, rebuilding the same asset):</li>
+  </ul>
+  <div class="scroll">
+  <table class="t">
+    <thead><tr><th>V11 build</th><th>Build time</th><th>Graph nodes</th></tr></thead>
+    <tbody>
+      <tr><td>Every node a copy</td><td>504 s</td><td>3,455</td></tr>
+      <tr><td>+ ribbon function</td><td>365–378 s</td><td>2,639</td></tr>
+      <tr><td>+ space-switch function</td><td>296 s</td><td>2,163</td></tr>
+      <tr><td>+ offset-group function</td><td>269 s</td><td>1,843</td></tr>
+      <tr><td>+ one shared library for every rig</td><td>261–265 s</td><td>1,843</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>About 100–120 s of every build is saving the rig asset.</p>
+
+  <h3>Limits</h3>
+  <ul>
+    <li>Old functions stay in the library when the maths changes. Nothing removes them yet, since another rig may still call them.</li>
+    <li>A rig needs <code>Kotsudo_Functions</code> next to it: move or migrate the two together.</li>
+    <li>Only these three setups use functions so far. The spline spine and the IK/FK limbs still place their own nodes.</li>
   </ul>
 </section>
 
@@ -2437,14 +2623,10 @@ section[id] { scroll-margin-top: 16px; }
 <!-- ============================================================ UNREAL TODO -->
 <section class="feature" id="unreal-todo">
   <h2>Not yet run in Unreal</h2>
-  <p class="lead">The modules, constraints, rest correction and layout run in Unreal today (21/21 modules within T1). The newer features are checked against Maya and offline, and these Unreal functions are used for the first time.</p>
+  <p class="lead">The modules, constraints, rest correction and layout run in Unreal today (V11: 31/31 modules within T1). Since V010 and V11, the compare and select nodes, the quaternion and vector nodes, blendshape curves (4/4 match on V11) and reading an animation's bones frame by frame have all run in Unreal too. Not yet seen running:</p>
   <ul>
-    <li>the compare and select nodes;</li>
     <li>the Rotation and Position constraints;</li>
-    <li>the quaternion and vector nodes;</li>
-    <li>creating materials and material instances, and assigning slots;</li>
-    <li>adding morph curves and the Set Curve Value node for blendshapes;</li>
-    <li>importing an animation clip as an Anim Sequence and reading its bones frame by frame (<code>run_anim_import.py</code>).</li>
+    <li>creating materials and material instances, and assigning slots (V11's builds skipped this: no skeletal mesh was found next to the rig).</li>
   </ul>
   <p>If one has a different name in Unreal 5.6, the log names it, and that part falls back without breaking the build.</p>
   <div class="box-note">
@@ -2711,6 +2893,7 @@ section[id] { scroll-margin-top: 16px; }
         <li><b>Channels:</b> Sequencer evaluates every keyed channel on every frame, compared with the value Maya had. Worst on the six V010 clips: 0.00002.</li>
         <li><b>Bones:</b> Unreal bakes the sequence with its own playback, and every bone on every frame is compared with Maya's joints (T0/T1 tiers, per module). The measuring stick, Maya's baked FBX, gives 0.0014 cm.</li>
       </ol>
+      <p>Like the <a href="#pose-check">pose check</a>, the bone check scores a knee or elbow on a fully straight frame (and its ribbon joints) on the error the reach doesn't explain. V11's walk had both legs fully straight on four frames: raw 0.149 cm at the knee, unexplained 0.000 cm. The walk now reads T1, worst 0.026 cm.</p>
       <p><b>Key copy against the archived full bake (M1),</b> worst bone over the clip:</p>
       <div class="scroll">
       <table class="t">
@@ -2761,6 +2944,9 @@ section[id] { scroll-margin-top: 16px; }
 <footer>
   <p><b>Changelog</b></p>
   <ul>
+    <li>2026-12-04: the checks score ribbon joints on a straight knee or elbow the way they already scored the knee itself; the animation check does both. V11: pose check 27/31 → 31/31 within T1, walk retake 0.149 → 0.026 cm. The retake step also puts the mesh back on the level actor when a re-import left it empty.</li>
+    <li>2026-12-04: added "Shared functions": ribbon joints, enum space switches and length-driven offset groups are calls of functions in one shared asset, <code>Kotsudo_Functions</code>, named by a fingerprint of their maths. V11 rebuild 504 s → 269 s, 3,455 → 1,843 nodes, pose check unchanged.</li>
+    <li>2026-12-04: added "Controller shapes": each controller curve becomes one smooth tube instead of stacked boxes; opening the Kotsudo window in Maya reloads the exporter.</li>
     <li>2026-12-01: a Kotsudo window in Unreal replaces the drop-down menu: one dockable tab with the rig, the pose check, every clip's state, and the build and bake buttons (opened from a toolbar button).</li>
     <li>2026-12-01: the Maya tool redesigned: a dockable panel with a rig header and one health light, tabs in pipeline order (Modules, Blendshapes, Check and export, Animation), a module list with details, tagging from the viewport selection, a status line instead of pop-ups, the full check on demand and at export, and the list of exported clips.</li>
     <li>2026-12-01: <b>key copy</b> is the retake method: the animator's own Maya keys go onto the Kotsudo Control Rig from the sidecar alone (no FBX), same frames and tangents, with an Animator layer on top. Each control's channel map is measured on the rig; 14 V010 controls without a clean map get a value per frame. Six V010 clips: every channel matches Maya, bones 0.006–0.044 cm from Maya (M1: 0.28–0.56 cm). M1, M2 and M3 archived; the Kotsudo menu now has two animation steps.</li>
