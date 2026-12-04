@@ -5,6 +5,12 @@ try:
 except ImportError:
     unreal = cast(Any, None)
 
+from . import space_functions
+
+# Enum space switches call one shared function (space_functions.py) instead
+# of placing a constraint plus three nodes per target. False: inline nodes.
+SPACE_SWITCH_FUNCTION = True
+
 
 class RigContext:
     def __init__(self, rig, logger=None):
@@ -309,6 +315,59 @@ class RigContext:
         items = self._solo_target_nulls(blend, parents, placement, label)
         x = self.claim_module_column(width=900)
         node = f"RB_{label}_SpaceBlend"
+        switch_fn = space_functions.enum_switch(parents, name) if SPACE_SWITCH_FUNCTION else None
+        if switch_fn is not None:
+            targets = []
+            for index, (key, _weight) in enumerate(parents):
+                if items:
+                    targets.append(items[index])
+                elif key == "world":
+                    return fallback("a world-space target needs the per-space poses (re-export from Maya)")
+                else:
+                    targets.append(({unreal.RigElementType.NULL: "Null", unreal.RigElementType.BONE: "Bone"}.get(
+                        key.type, "Control"), str(key.name)))
+            channel_control, channel_attr, values = switch_fn
+            try:
+                function = space_functions.space_switch(self, unit, len(parents))
+                node = space_functions.call_space_switch(self, function, node, str(null), targets, values,
+                                                         maintain_offset=not items)
+            except Exception as exc:
+                return fallback(f"space-switch function: {exc}")
+            driver = {"control": channel_control, "attr": channel_attr}
+            if channel_control == name and self.control_key_for_maya(name) is None:
+                # The control owning the enum comes right after its space;
+                # until wired, Space = 0 keeps the first space.
+                self._pending_space_weights.append((node, f"{node}.Space", driver, name))
+            else:
+                try:
+                    pin = driver_ops.driver_pin(self, f"{node}_WSpace", driver)
+                except Exception as exc:
+                    return fallback(f"space channel: {exc}")
+                if pin:
+                    graph_utils.connect_pins(self.graph_controller, self.model, pin, f"{node}.Space")
+        else:
+            node = self._inline_space_blend(node, unit, null, items, parents, name, x, fallback)
+            if node is None:
+                return None
+        tail = self.get_exec_tail() or graph_utils.find_forwards_solve_node_name(self.model)
+        graph_utils.connect_exec(self.graph_controller, self.model, tail, node)
+        self.set_exec_tail(node)
+        names = [t.get("controller") or t.get("bone") or "world" for t in blend.get("targets") or []]
+        switch = blend.get("switch") or {}
+        if switch.get("labels"):
+            spaces = ", ".join(f"{label_}={names[i]}" for i, label_ in enumerate(switch["labels"])
+                               if i < len(names))
+            print(f"[RigBuilder] Controller '{name}': {kind} space switch on "
+                  f"{switch['control']}.{switch['attr']} ({spaces})"
+                  f"{' [function]' if switch_fn is not None else ''}.")
+        else:
+            print(f"[RigBuilder] Controller '{name}': {kind} space blended between {', '.join(names)}.")
+        return unreal.RigElementKey(type=unreal.RigElementType.NULL, name=str(null))
+
+    def _inline_space_blend(self, node, unit, null, items, parents, name, x, fallback):
+        """The constraint and its weight maths placed inline (any weight
+        expression). Returns the node, or None after ``fallback``."""
+        from . import constraints, driver_ops, graph_utils
         graph_utils.create_unit_node(self.graph_controller, self.model, node, unit, unreal.Vector2D(x + 500, -700))
         graph_utils.set_key_pin(self.graph_controller, self.model, node, ["Child"], "Null", null)
         graph_utils.set_any_pin(self.graph_controller, self.model, node, ["bMaintainOffset", "MaintainOffset"],
@@ -343,19 +402,7 @@ class RigContext:
             else:
                 graph_utils.set_any_pin(self.graph_controller, self.model, base, ["Weight"],
                                         str(float(weight.get("value", 1.0))))
-        tail = self.get_exec_tail() or graph_utils.find_forwards_solve_node_name(self.model)
-        graph_utils.connect_exec(self.graph_controller, self.model, tail, node)
-        self.set_exec_tail(node)
-        names = [t.get("controller") or t.get("bone") or "world" for t in blend.get("targets") or []]
-        switch = blend.get("switch") or {}
-        if switch.get("labels"):
-            spaces = ", ".join(f"{label_}={names[i]}" for i, label_ in enumerate(switch["labels"])
-                               if i < len(names))
-            print(f"[RigBuilder] Controller '{name}': {kind} space switch on "
-                  f"{switch['control']}.{switch['attr']} ({spaces}).")
-        else:
-            print(f"[RigBuilder] Controller '{name}': {kind} space blended between {', '.join(names)}.")
-        return unreal.RigElementKey(type=unreal.RigElementType.NULL, name=str(null))
+        return node
 
     def _solo_target_nulls(self, blend, parents, placement, label):
         """[(type, name)] per target, or None when the export has no solo poses.
@@ -473,7 +520,10 @@ class RigContext:
                            "the first space stays active.")
                 continue
             if pin:
-                graph_utils.connect_pins(self.graph_controller, self.model, pin, f"{base}.Weight")
+                # A space-switch function call takes the channel itself on
+                # its Space input; an inline constraint takes one weight.
+                target = base if base.endswith(".Space") else f"{base}.Weight"
+                graph_utils.connect_pins(self.graph_controller, self.model, pin, target)
         self._pending_space_weights = waiting
         if final:
             for _, base, _, controller in waiting:

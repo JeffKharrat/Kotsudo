@@ -110,8 +110,18 @@ Ordered by gain for the effort.
    library. V11, same rig asset, function off / on: build 504 s / 365 s,
    ribbons 255 / 51 nodes each (197 s / 79 s for the four), graph 3,455 /
    2,639 nodes, save 122 s / 99 s; pose check numbers identical. Switch:
-   `RIBBON_PIN_FUNCTION` in `modules/setup_ribbon.py`. Next candidates: the
-   FK chains and the spline chord walk.
+   `RIBBON_PIN_FUNCTION` in `modules/setup_ribbon.py`.
+   *Space switches done 2026-12-04* (`rig_builder/space_functions.py`): an
+   FK chain is only 2 nodes per bone; its cost was the enum space switch
+   on each control (constraint + Get/Equals/Select per target, 16 nodes
+   for five spaces). Every switch whose weights are Maya's plain
+   "space == i" is now one call of `Kotsudo_Space_<Constraint>_<N>` plus
+   one channel getter; other weight maths stay inline. V11 (ribbon
+   function on), space function off / on: build 378 s / 296 s, graph
+   2,639 / 2,163 nodes, 37 controls switched, pose check identical.
+   Switch: `SPACE_SWITCH_FUNCTION` in `rig_builder/context.py`.
+   Next candidates: driven offset groups (360 nodes) and the spline chord
+   walk (about 1,000 nodes).
    Seen on the way: a rebuild over an existing rig asset scores the ribbons
    up to 0.034 cm differently from a build into a fresh asset (both
    methods agree on each); not investigated.
