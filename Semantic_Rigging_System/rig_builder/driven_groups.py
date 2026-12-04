@@ -32,6 +32,9 @@ except ImportError:
     unreal = cast(Any, None)
 
 NODE_PREFIX = "RB_DG_"        # removed with every other RB_ node on rebuild
+# Groups whose translate channels follow one slider times a factor call one
+# shared function (Kotsudo_DrivenTranslate). False: inline nodes.
+DRIVEN_GROUP_FUNCTION = True
 _ROTATE = ("rotateX", "rotateY", "rotateZ")
 _TRANSLATE = ("translateX", "translateY", "translateZ")
 
@@ -295,8 +298,13 @@ def build_group(context, control_label, group, parent_key):
         parent_rest = ([0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0])
     constant = compose(compose(inverse(local_unreal(group, group["rest"])), rest_world), inverse(parent_rest))
 
-    builder = _Builder(context, f"{NODE_PREFIX}{graph_utils.sanitize_name(control_label)}_"
-                                f"{graph_utils.sanitize_name(group['name'])}")
+    base = f"{NODE_PREFIX}{graph_utils.sanitize_name(control_label)}_{graph_utils.sanitize_name(group['name'])}"
+    linear = _linear_translate(group) if DRIVEN_GROUP_FUNCTION else None
+    if linear is not None:
+        _call_driven_translate(context, base, group, linear, constant, null)
+        return unreal.RigElementKey(type=unreal.RigElementType.NULL, name=str(null))
+
+    builder = _Builder(context, base)
     rotation_pin, rotation_constant = builder.rotation(group)
     translation_pin, translation_constant = builder.translation(group)
     make = builder.node(("MathTransformMake",), "Make")
@@ -321,6 +329,136 @@ def build_group(context, control_label, group, parent_key):
     graph_utils.connect_exec(context.graph_controller, context.model, tail, setter)
     context.set_exec_tail(setter)
     return unreal.RigElementKey(type=unreal.RigElementType.NULL, name=str(null))
+
+
+# ---------------------------------------------------------------------------
+# Shared function for the common case: the three translate channels driven
+# by ONE slider times a factor (Maya's FK "length": the next control's zero
+# group slides along the bone). Built inline that is 18 nodes per group; as
+# a function each group is one call plus one channel getter. The function
+# repeats the inline nodes exactly (same units, same operand order), with
+# every number an input, so it serves any rig with such groups.
+# ---------------------------------------------------------------------------
+
+def _linear_translate(group):
+    """(control, attr, [k_x, k_y, k_z]) when only translate X/Y/Z are driven,
+    each by the same channel times a constant, else None."""
+    driven = group.get("driven") or {}
+    if set(driven) != set(_TRANSLATE):
+        return None
+    channel, factors = None, []
+    for name in _TRANSLATE:
+        driver = driven[name]
+        ops = driver.get("ops") or []
+        if "attr" not in driver or len(ops) != 1 or ops[0].get("op") != "mul":
+            return None
+        this = (driver.get("control"), driver.get("attr"))
+        if channel is not None and this != channel:
+            return None
+        channel = this
+        factors.append(float(ops[0]["value"]))
+    return channel[0], channel[1], factors
+
+
+def _driven_translate_function(context):
+    from . import graph_utils, setup_math, strip_functions
+
+    cache = context.__dict__.setdefault("_kotsudo_functions", {})
+    name = f"{strip_functions.FUNCTION_PREFIX}DrivenTranslate"
+    if name in cache:
+        return cache[name]
+    rig = context.rig
+    library, controller = strip_functions._library(rig)
+    if library.find_function(name) is not None:
+        controller.remove_function_from_library(name, False, False)
+    function = controller.add_function_to_library(name, True, unreal.Vector2D(0, 0), False, False)
+    if function is None or str(function.get_name()) != name:
+        raise RuntimeError(f"could not create the function '{name}'")
+    graph = function.get_contained_graph()
+    inner = rig.get_controller(graph)
+    vector = ("FVector", "/Script/CoreUObject.Vector", "(X=0,Y=0,Z=0)")
+    exposed = [("Value", "float", "", "0.0")]
+    exposed += [(f"K{i}", "float", "", "0.0") for i in range(3)]
+    exposed += [(f"NegRest{i}", "float", "", "0.0") for i in range(3)]
+    exposed += [(f"Axis{i}",) + vector for i in range(3)]
+    exposed += [("BaseT",) + vector,
+                ("Rotation", "FQuat", "/Script/CoreUObject.Quat", "(X=0,Y=0,Z=0,W=1)"),
+                ("Constant", "FTransform", "/Script/CoreUObject.Transform", _transform([0, 0, 0, 1], [0, 0, 0])),
+                ("Item", "FRigElementKey", "/Script/ControlRig.RigElementKey", "")]
+    for pin_name, cpp_type, type_path, default in exposed:
+        inner.add_exposed_pin(pin_name, unreal.RigVMPinDirection.INPUT, cpp_type, type_path, default, False, False)
+
+    body = setup_math.Graph(context, "DG")
+    body.controller, body.model = inner, graph
+    translation = "Entry.BaseT"
+    for i in range(3):
+        driven = body.f2("Mul", "Entry.Value", f"Entry.K{i}")          # driver_ops "mul"
+        delta = body.f2("Add", driven, f"Entry.NegRest{i}")              # channel - rest
+        scaled = body.node(("MathVectorScale",), "VScale")
+        body.feed(scaled, ["Value"], f"Entry.Axis{i}")
+        body.feed(scaled, ["Factor"], delta)
+        add = body.node(("MathVectorAdd",), "VAdd")
+        body.feed(add, ["A"], body.out(scaled))
+        body.feed(add, ["B"], translation)
+        translation = body.out(add)
+    make = body.node(("MathTransformMake",), "Make")
+    body.feed(make, ["Rotation"], "Entry.Rotation")
+    body.feed(make, ["Translation"], translation)
+    offset = body.make_absolute(body.out(make), "Entry.Constant")
+    setter = body.node(("SetTransform",), "Set")
+    body.feed(setter, ["Item"], "Entry.Item")
+    graph_utils.set_any_pin(inner, graph, setter, ["Space"], "LocalSpace")
+    graph_utils.set_any_pin(inner, graph, setter, ["bInitial", "Initial"], "False")
+    graph_utils.set_any_pin(inner, graph, setter, ["Weight"], "1.0")
+    body.feed(setter, ["Value"], offset)
+    graph_utils.connect_exec(inner, graph, "Entry", setter)
+    graph_utils.connect_exec(inner, graph, setter, "Return")
+    strip_functions._lay_out(inner, graph)
+    try:
+        controller.set_node_category(function, "Kotsudo", False, False)
+    except Exception:
+        pass
+    cache[name] = function
+    return function
+
+
+def _call_driven_translate(context, base, group, linear, constant, null):
+    from . import driver_ops, graph_utils
+
+    control, attr, factors = linear
+    function = _driven_translate_function(context)
+    controller, model = context.graph_controller, context.model
+    name = f"{base}_Fn"
+    call = model.find_node(name) or controller.add_function_reference_node(
+        function, unreal.Vector2D(0, 0), name, False, False)
+    if call is None:
+        raise RuntimeError(f"could not place a call of '{function.get_name()}'")
+    name = str(call.get_name())
+    rest = group["rest"]
+    scale = float(group.get("unit_scale", 1.0))
+    rotation_constant = [0.0, 0.0, 0.0, 1.0]
+    for letter, degrees in rotation_sequence(group, rest):
+        rotation_constant = q_mul(axis_rotation(group, letter, degrees), rotation_constant)
+    _base_q, base_t = local_unreal(group, rest)
+
+    def put(pin, value):
+        graph_utils.set_pin_default(controller, model, f"{name}.{pin}", value)
+
+    for i, channel in enumerate(_TRANSLATE):
+        put(f"K{i}", str(float(factors[i])))
+        put(f"NegRest{i}", str(-float(rest[channel])))
+        put(f"Axis{i}", _vec([c * scale for c in group["axes_unreal"][channel[-1].lower()]]))
+    put("BaseT", _vec(base_t))
+    put("Rotation", _quat(rotation_constant))
+    put("Constant", _transform(*constant))
+    graph_utils.set_key_pin(controller, model, name, ["Item"], "Null", null)
+    pin = driver_ops.driver_pin(context, f"{base}_{attr}", {"control": control, "attr": attr})
+    if not pin or not graph_utils.connect_pins(controller, model, pin, f"{name}.Value"):
+        raise RuntimeError(f"could not read {control}.{attr}")
+    tail = context.get_exec_tail() or graph_utils.find_forwards_solve_node_name(model)
+    graph_utils.connect_exec(controller, model, tail, name)
+    context.set_exec_tail(name)
+    return name
 
 
 def insert_groups(context, record, parent_key):

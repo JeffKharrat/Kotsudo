@@ -120,8 +120,16 @@ Ordered by gain for the effort.
    function on), space function off / on: build 378 s / 296 s, graph
    2,639 / 2,163 nodes, 37 controls switched, pose check identical.
    Switch: `SPACE_SWITCH_FUNCTION` in `rig_builder/context.py`.
-   Next candidates: driven offset groups (360 nodes) and the spline chord
-   walk (about 1,000 nodes).
+   *Driven offset groups done 2026-12-04* (`rig_builder/driven_groups.py`):
+   groups whose translate X/Y/Z follow one slider times a factor (V11: the
+   FK `length` sliding the next zero group, 20 groups, 18 nodes each) call
+   `Kotsudo_DrivenTranslate` plus one channel getter; other groups stay
+   inline. Space + ribbon functions on, group function off / on: build
+   302 s / 269 s, graph 2,163 / 1,843 nodes, pose check identical.
+   Switch: `DRIVEN_GROUP_FUNCTION` in `driven_groups.py`.
+   Together (ribbon, space switch, offset groups) on V11: 504 s -> 269 s,
+   3,455 -> 1,843 nodes. Next candidate: the spline chord walk (about
+   1,000 nodes).
    Seen on the way: a rebuild over an existing rig asset scores the ribbons
    up to 0.034 cm differently from a build into a fresh asset (both
    methods agree on each); not investigated.
