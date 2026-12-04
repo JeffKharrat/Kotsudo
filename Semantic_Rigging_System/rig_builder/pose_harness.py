@@ -138,6 +138,87 @@ def _bend_explained(a, b, reach_ue, reach_maya, h_maya):
     return max(abs(max(ue) - min(maya)), abs(max(maya) - min(ue)))
 
 
+def _ribbon_note(data):
+    raw = data.get("ribbon_max_raw_cm") or 0.0
+    return f" (its ribbon joints raw max {raw:.3f} cm)" if raw else ""
+
+
+def straight_limbs(manifest, rest_positions):
+    """Three-joint IK limbs and the ribbon joints riding on them.
+
+    Returns (limbs, riders): limbs are (module, (root, mid, tip), length_a,
+    length_b) with lengths from ``rest_positions`` (joint -> Maya rest
+    position); riders map a ribbon joint to the limb module it follows."""
+    limbs, riders = [], {}
+    modules = (manifest or {}).get("modules") or []
+    for module in modules:
+        chain = [str(b).split("|")[-1] for b in (module.get("chain") or [])]
+        if module.get("module_type") in LIMB_MODULE_TYPES and len(chain) == 3 and all(b in rest_positions for b in chain):
+            root, mid, tip = (rest_positions[b] for b in chain)
+            limbs.append((module.get("module_name"), tuple(chain), _distance(root, mid), _distance(mid, tip)))
+    limb_names = {limb[0] for limb in limbs}
+    for module in modules:
+        params = module.get("params")
+        base = ((params.get("ribbon") or {}).get("base_module")) if isinstance(params, dict) else None
+        if base in limb_names:
+            for bone in module.get("chain") or []:
+                riders[str(bone).split("|")[-1]] = base
+    return limbs, riders
+
+
+def explain_straight(errors, maya_positions, limbs, riders, straight, where, per_frame_lengths=False):
+    """Score a near-straight limb's middle joint (and the ribbon joints riding
+    on it) on the error the reach does not explain.
+
+    ``errors``: joint -> [position error, rotation error, Unreal position],
+    changed in place (index 0). ``maya_positions``: joint -> Maya position on
+    this pose/frame. ``straight`` collects, per limb module, the raw and
+    unexplained maxima; ``where`` names the pose or frame.
+
+    Near straight, the middle joint's offset from the root-tip line is extremely
+    sensitive to the reach (a full-reach leg moves its knee ~0.15 cm for a
+    reach under a micrometre shorter). A ribbon pin is a weighted blend
+    (weights 0..1, summing to 1) of points that follow the limb, so it moves
+    at most as far as the middle joint does: the middle joint's explained
+    amount bounds a rider's too.
+
+    ``per_frame_lengths``: take the bone lengths from this frame's Maya
+    positions (an animation, where a stretchy limb changes length) instead of
+    the rest lengths in ``limbs``."""
+    explained_by_limb = {}
+    for module_name, (root, mid, tip), length_a, length_b in limbs:
+        if not all(n in errors and n in maya_positions for n in (root, mid, tip)):
+            continue
+        maya_root, maya_mid, maya_tip = (maya_positions[n] for n in (root, mid, tip))
+        if per_frame_lengths:
+            length_a, length_b = _distance(maya_root, maya_mid), _distance(maya_mid, maya_tip)
+        explained = _bend_explained(
+            length_a, length_b,
+            _distance(errors[root][2], errors[tip][2]), _distance(maya_root, maya_tip),
+            _line_distance(maya_mid, maya_root, maya_tip),
+        ) + max(errors[root][0], errors[tip][0])
+        raw = errors[mid][0]
+        errors[mid][0] = max(0.0, raw - explained)
+        explained_by_limb[module_name] = min(raw, explained)
+        if raw > TIERS[-1][1] and errors[mid][0] < raw:
+            entry = straight.setdefault(module_name, {"joint": mid, "poses": 0, "max_raw_cm": 0.0,
+                                                      "max_unexplained_cm": 0.0, "worst_pose": None,
+                                                      "ribbon_max_raw_cm": 0.0})
+            entry["poses"] += 1
+            if raw > entry["max_raw_cm"]:
+                entry["max_raw_cm"], entry["worst_pose"] = round(raw, 4), where
+            entry["max_unexplained_cm"] = round(max(entry["max_unexplained_cm"], errors[mid][0]), 4)
+    for name, base in riders.items():
+        if name not in errors or not explained_by_limb.get(base):
+            continue
+        raw = errors[name][0]
+        errors[name][0] = max(0.0, raw - explained_by_limb[base])
+        entry = straight.get(base)
+        if entry is not None and raw > TIERS[-1][1]:
+            entry["ribbon_max_raw_cm"] = round(max(entry.get("ribbon_max_raw_cm", 0.0), raw), 4)
+            entry["max_unexplained_cm"] = round(max(entry["max_unexplained_cm"], errors[name][0]), 4)
+
+
 def _distance(a, b):
     return math.sqrt(sum((float(x) - float(y)) ** 2 for x, y in zip(a, b)))
 
@@ -408,13 +489,9 @@ def _run_poses(instance, document, poses, poses_path, manifest, report_path):
     per_joint = {n: {"p": [], "r": []} for n in joint_keys}
     per_group = {}
     # Three-joint IK limbs: their middle joint is scored on the error its
-    # own root/tip and the reach do not explain (see _bend_explained).
-    limbs = []
-    for module in (manifest or {}).get("modules") or []:
-        chain = [str(b).split("|")[-1] for b in (module.get("chain") or [])]
-        if module.get("module_type") in LIMB_MODULE_TYPES and len(chain) == 3 and all(b in joint_keys for b in chain):
-            root, mid, tip = (rest["joints"][b]["t"] for b in chain)
-            limbs.append((module.get("module_name"), chain, _distance(root, mid), _distance(mid, tip)))
+    # own root/tip and the reach do not explain (see explain_straight).
+    limbs, riders = straight_limbs(
+        manifest, {n: rest["joints"][n]["t"] for n in joint_keys if n in rest["joints"]})
     straight = {}
 
     # Morph target curves to compare with Maya's blendshape weights.
@@ -496,24 +573,8 @@ def _run_poses(instance, document, poses, poses_path, manifest, report_path):
             morph_errors[name].append(error)
             if error > morph_worst.get(name, (0.0, None))[0]:
                 morph_worst[name] = (error, pose.get("name"))
-        for module_name, (root, mid, tip), length_a, length_b in limbs:
-            if not all(n in errors and n in pose["joints"] for n in (root, mid, tip)):
-                continue
-            maya_root, maya_mid, maya_tip = (pose["joints"][n]["t"] for n in (root, mid, tip))
-            explained = _bend_explained(
-                length_a, length_b,
-                _distance(errors[root][2], errors[tip][2]), _distance(maya_root, maya_tip),
-                _line_distance(maya_mid, maya_root, maya_tip),
-            ) + max(errors[root][0], errors[tip][0])
-            raw = errors[mid][0]
-            errors[mid][0] = max(0.0, raw - explained)
-            if raw > TIERS[-1][1] and errors[mid][0] < raw:
-                entry = straight.setdefault(module_name, {"joint": mid, "poses": 0, "max_raw_cm": 0.0,
-                                                          "max_unexplained_cm": 0.0, "worst_pose": None})
-                entry["poses"] += 1
-                if raw > entry["max_raw_cm"]:
-                    entry["max_raw_cm"], entry["worst_pose"] = round(raw, 4), pose.get("name")
-                entry["max_unexplained_cm"] = round(max(entry["max_unexplained_cm"], errors[mid][0]), 4)
+        explain_straight(errors, {n: j["t"] for n, j in pose["joints"].items()}, limbs, riders,
+                         straight, pose.get("name"))
         for name, (e_p, e_r, _p) in errors.items():
             per_joint[name]["p"].append(e_p)
             per_joint[name]["r"].append(e_r)
@@ -813,7 +874,8 @@ def _summarise(report, report_path, html_path=None):
         _log("  blendshapes with no curve in Unreal: " + ", ".join(morphs["missing_curves"]))
     for module, data in sorted((report.get("straight_limb") or {}).items()):
         _log(f"  near-straight {module}: {data['joint']} raw max {data['max_raw_cm']:.3f} cm on {data['poses']} "
-             f"pose(s), unexplained max {data['max_unexplained_cm']:.3f} cm ({data['worst_pose']})")
+             f"pose(s){_ribbon_note(data)}, unexplained max {data['max_unexplained_cm']:.3f} cm "
+             f"({data['worst_pose']})")
     for control, data in list(report["by_control"].items())[:5]:
         _log(f"  worst control {control}: {data['max_position_cm']:.3f} cm / {data['max_rotation_deg']:.3f} deg "
              f"({data['worst_probe']}, joint {data['worst_joint']})")

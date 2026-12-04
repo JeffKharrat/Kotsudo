@@ -24,7 +24,7 @@ import os
 
 import unreal
 
-from . import control_shapes
+from . import control_shapes, pose_harness
 
 TIERS = (("T0", 0.01, 0.01), ("T1", 0.1, 0.5))
 ANIM_FOLDER = "/Game/RigBuilder/Anims"
@@ -267,20 +267,34 @@ def check_anim_sequence(anim, document, manifest=None, report_path=None, label="
     per_joint = {}
     per_frame = [0.0] * len(frames)
     calibration = []
+    ue_states = {name: [_ue_state(unreal.AnimPoseExtensions.get_bone_pose(pose, name, world)) for pose in poses]
+                 for name in compared}
+    # Like the pose check: a near-straight IK limb's middle joint (and the
+    # ribbon joints riding on it) is scored on the error the reach does not
+    # explain (pose_harness.explain_straight).
+    limbs, riders = pose_harness.straight_limbs(manifest, {n: maya_joints[n][0][0] for n in compared})
+    straight = {}
+    errors_by_frame = []
+    for index in range(len(frames)):
+        errors = {}
+        for name in compared:
+            (ue_p0, ue_q0), (m_p0, m_q0) = ue_states[name][0], maya_joints[name][0]
+            ue_p, ue_q = ue_states[name][index]
+            m_p, m_q = maya_joints[name][index]
+            ue_d = [ue_p[i] - ue_p0[i] for i in range(3)]
+            maya_d = [m_p[i] - m_p0[i] for i in range(3)]
+            e_r = _q_angle(_q_mul(ue_q, _q_inv(ue_q0)), _q_mul(tuple(m_q), _q_inv(tuple(m_q0))))
+            errors[name] = [math.dist(ue_d, maya_d), e_r, ue_p, ue_d, maya_d]
+        pose_harness.explain_straight(errors, {n: maya_joints[n][index][0] for n in compared}, limbs, riders,
+                                      straight, f"frame {frames[index]:g}", per_frame_lengths=True)
+        errors_by_frame.append(errors)
     for name in compared:
-        maya = maya_joints[name]
-        ue = [_ue_state(unreal.AnimPoseExtensions.get_bone_pose(pose, name, world)) for pose in poses]
-        (ue_p0, ue_q0), (m_p0, m_q0) = ue[0], maya[0]
+        ue_p0, m_p0 = ue_states[name][0][0], maya_joints[name][0][0]
         calibration.append((name, math.dist(ue_p0, m_p0)))
         worst_p = worst_r = 0.0
         worst_frame, worst_vectors = frames[0], None
         for index in range(len(frames)):
-            ue_p, ue_q = ue[index]
-            m_p, m_q = maya[index]
-            ue_d = [ue_p[i] - ue_p0[i] for i in range(3)]
-            maya_d = [m_p[i] - m_p0[i] for i in range(3)]
-            e_p = math.dist(ue_d, maya_d)
-            e_r = _q_angle(_q_mul(ue_q, _q_inv(ue_q0)), _q_mul(tuple(m_q), _q_inv(tuple(m_q0))))
+            e_p, e_r, _ue_p, ue_d, maya_d = errors_by_frame[index][name]
             if e_p > worst_p:
                 worst_frame, worst_vectors = frames[index], (ue_d, maya_d)
             worst_p, worst_r = max(worst_p, e_p), max(worst_r, e_r)
@@ -324,11 +338,15 @@ def check_anim_sequence(anim, document, manifest=None, report_path=None, label="
         "calibration_first_frame_cm": [(n, round(e, 4)) for n, e in calibration[:10]],
         "by_module": dict(sorted(by_module.items())),
         "per_frame_max_position_cm": [round(v, 5) for v in per_frame],
+        "straight_limb": straight,
         "worst_joints": sorted(((n, d["position_cm"], d["rotation_deg"], d["worst_frame"])
                                 for n, d in per_joint.items()), key=lambda item: (-item[1], -item[2]))[:10],
     }
     verdict = (f"VERDICT ({label}): {report['worst']['tier']} -- worst {worst_p:.4f} cm / {worst_r:.4f} deg "
                f"over {len(compared)} bone(s) x {len(frames)} frame(s)")
+    if straight:
+        verdict += (f"; {len(straight)} limb(s) near straight on some frames (knee/elbow and its ribbon "
+                    f"scored on the error the reach does not explain)")
     report["verdict"] = verdict
     _log(verdict)
     if report["frames"]["anim_sequence"] not in (None, len(frames), len(frames) - 1):
@@ -342,6 +360,10 @@ def check_anim_sequence(anim, document, manifest=None, report_path=None, label="
         diag = per_joint[name].get("at_worst_frame") or {}
         _log(f"  {name}: {p} cm / {r} deg (frame {frame}; motion length ratio "
              f"{diag.get('length_ratio')}, direction off by {diag.get('direction_deg')} deg)")
+    for module, data in sorted(straight.items()):
+        _log(f"  near-straight {module}: {data['joint']} raw max {data['max_raw_cm']:.3f} cm on "
+             f"{data['poses']} frame(s){pose_harness._ribbon_note(data)}, unexplained max "
+             f"{data['max_unexplained_cm']:.3f} cm ({data['worst_pose']})")
     if not_rebuilt:
         _log(f"  {len(not_rebuilt)} helper joint(s) not rebuilt by any module are not scored "
              f"(e.g. {', '.join(not_rebuilt[:4])}).")
