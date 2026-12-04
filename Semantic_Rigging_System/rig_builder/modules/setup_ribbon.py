@@ -35,10 +35,13 @@ try:
 except ImportError:
     unreal = cast(Any, None)
 
-from .. import graph_utils, setup_math
+from .. import graph_utils, setup_math, strip_functions
 from .rig_module import RigModule
 from . import spline_ik_module
 
+# Ribbon joints call one shared Control Rig function instead of placing their
+# own copy of the strip maths (about 20 nodes per joint). False: the old copies.
+RIBBON_PIN_FUNCTION = True
 CHORD_ITERATIONS = 3          # Newton steps of the chord walk per joint
 CHORD_STEP = 0.01             # U step of the secant slope
 TANGENT_STEP = 0.004          # U step of the spline's finite-difference tangent
@@ -248,20 +251,27 @@ class SetupRibbonModule(_SetupBase):
         for null, expr in follow_nulls:
             graph.set_transform("Null", null, expressions.pin(expr))
 
-        # 2. The joints, segment by segment.
+        # 2. The joints, segment by segment. Each joint is one call of the
+        #    shared strip-pin function (built once per rig, see strip_functions.py);
+        #    the per-joint data (weights, offset, bone) are the call's inputs.
         frame = ribbon.get("pin_frame") or {}
         nodes = 0
         for segment in ribbon["segments"]:
             columns = [expressions.pin(c) for c in segment["columns"]]
             halves = [graph.rotate_vector(f"{c}.Rotation", list(h)) for c, h in zip(columns, segment["cv_half"])]
+            function = strip_functions.strip_pin(self.context, len(columns)) if RIBBON_PIN_FUNCTION else None
             for pin in segment["pins"]:
                 bone = str(pin["joint"])
                 if not hierarchy.contains(graph_utils.make_key(unreal.RigElementType.BONE, bone)):
                     self.context._warn(f"{self.name}: bone '{bone}' is not in the skeleton; skipped.")
                     continue
-                aim = self.pin_frame_pins(graph, columns, pin["weights"], pin["d_weights"], halves, frame)
-                joint = graph.make_absolute(self.joint_offset(bone, pin.get("pin_rest")), aim)
-                graph.set_transform("Bone", bone, joint, propagate=False)
+                offset = self.joint_offset(bone, pin.get("pin_rest"))
+                if function is not None:
+                    strip_functions.call_strip_pin(graph, function, columns, halves, pin["weights"],
+                                                   pin["d_weights"], offset, frame, bone)
+                else:
+                    aim = self.pin_frame_pins(graph, columns, pin["weights"], pin["d_weights"], halves, frame)
+                    graph.set_transform("Bone", bone, graph.make_absolute(offset, aim), propagate=False)
                 nodes += 1
 
         # 3. bendyVis on the limb's settings control shows / hides the bend controls.

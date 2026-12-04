@@ -105,6 +105,16 @@ Ordered by gain for the effort.
    splines each place hundreds of identical maths nodes. A Control Rig
    function (one graph, called per ribbon) builds once and also makes the
    rig smaller to evaluate.
+   *Ribbons done 2026-12-04* (`rig_builder/strip_functions.py`): every
+   ribbon joint is one call of `Kotsudo_StripPin5` in the rig's function
+   library. V11, same rig asset, function off / on: build 504 s / 365 s,
+   ribbons 255 / 51 nodes each (197 s / 79 s for the four), graph 3,455 /
+   2,639 nodes, save 122 s / 99 s; pose check numbers identical. Switch:
+   `RIBBON_PIN_FUNCTION` in `modules/setup_ribbon.py`. Next candidates: the
+   FK chains and the spline chord walk.
+   Seen on the way: a rebuild over an existing rig asset scores the ribbons
+   up to 0.034 cm differently from a build into a fresh asset (both
+   methods agree on each); not investigated.
 4. **Maya: cache the scene reads** listed above (about 15 s of 36 s).
 5. **Pose check on demand.** It already costs 2 s; keep it in the build.
 6. **Long term: a compiled solver.** The setup ribbons and splines become

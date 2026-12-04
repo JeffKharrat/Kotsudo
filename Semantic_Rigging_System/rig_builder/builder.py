@@ -10,7 +10,7 @@ except ImportError:
 from . import blendshapes, control_shapes, graph_layout, graph_utils
 from .context import RigContext
 from .logger import RigLogger
-from . import manifest_schema
+from . import manifest_schema, strip_functions
 from .metadata_reader import (
     ROLE_ATTR,
     build_bone_attr_map,
@@ -876,9 +876,10 @@ class RigBuilder:
                 context.model,
                 [m.get("module_name") for m in detected_modules] + [graph_utils.BUILDER_PREFIX],
             )
+            removed_functions = strip_functions.remove_functions(self.rig)
             self.logger.log(
                 f"[RigBuilder] Cleared previous build: {removed_elements} element(s), "
-                f"{removed_nodes} graph node(s)."
+                f"{removed_nodes} graph node(s), {removed_functions} function(s)."
             )
             self._suspend_notifications()
             self.apply_maya_rest_pose(context)
