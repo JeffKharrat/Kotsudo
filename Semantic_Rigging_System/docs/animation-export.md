@@ -956,6 +956,27 @@ differently in Unreal (rig fidelity, not the copy).
 
 All six clips build in 16 s.
 
+### One rig, many animation scenes (2026-12-04)
+
+Maya side: `tools/maya/rig_source.py`.
+
+* **The rig is exported once, from its own file.** From a scene that only
+  references it, Export rig exports the referenced file itself in a background
+  Maya (the saved file: no namespace, no animation; 43 s on V010).
+* **The rest pose is always the rest pose:** every keyed channel is at its
+  default during the export and the checks, then reconnected. A walk scene
+  used to export a rest up to 717 cm off. A control moved *without* a key is
+  not zeroed (it may be part of a rig's rest): the check names it, and a rig
+  more than 5 cm from its bind pose is an error.
+* **Clips choose their rig** (Animation tab, "For rig"): any scene holding the
+  same rig, imported or referenced, exports clips for a rig exported before.
+  The rig's manifest comes from `<base>.manifest.json` beside its FBX, or from
+  the FBX itself for older exports. A referenced rig gives the same clip as an
+  imported one (530 keys, joints 0.0 cm apart), without the optional FBX bake.
+
+Unreal side: the Kotsudo window switches to a Control Rig when it is opened,
+lists the other Kotsudo rigs (newest first), and refreshes when a clip appears.
+
 ### Final export (optional)
 
 Kotsudo > Animation > 2 (`run_anim_export.py`) turns a retake sequence into

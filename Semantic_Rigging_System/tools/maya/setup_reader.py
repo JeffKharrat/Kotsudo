@@ -203,13 +203,13 @@ def module_name(setup):
     return "{}_{}".format(side, setup.get("name") or setup["tag"])
 
 
-def root_joint():
+def root_joint(namespace=""):
     """Long name of the skeleton root the ``rig_base`` setup declares, or None."""
     for tag in setup_nodes():
         if _string(tag, TYPE_ATTR) != "rig_base":
             continue
         name = (_json(tag, "slots", {}) or {}).get("root_joint")
-        found = [n for n in (cmds.ls(name, long=True) or []) if cmds.nodeType(n) == "joint"] if name else []
+        found = [n for n in (cmds.ls(namespace + name, long=True) or []) if cmds.nodeType(n) == "joint"] if name else []
         if len(found) == 1:
             return found[0]
     return None

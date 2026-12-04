@@ -426,8 +426,30 @@ def _secondary_axis_from_pole(chain, pole_world_position, primary_axis):
     return _round_vector(_vector_normalize_list(secondary, fallback=[0.0, 1.0, 0.0]))
 
 
+# Namespace of the rig in the scene ("murakami:"), for clips exported from a
+# scene that references the rig. Node names are read and written without it.
+RIG_NAMESPACE = ""
+
+
+def set_rig_namespace(namespace):
+    global RIG_NAMESPACE
+    RIG_NAMESPACE = namespace or ""
+
+
+def scene_nodes(name, **kwargs):
+    """cmds.ls of a rig node given by its name without namespace."""
+    if not name:
+        return []
+    if RIG_NAMESPACE:
+        name = "|".join(RIG_NAMESPACE + part if part else part for part in name.split("|"))
+    return cmds.ls(name, **kwargs) or []
+
+
 def _short_node_name(node):
-    return node.split('|')[-1] if node else node
+    short = node.split('|')[-1] if node else node
+    if RIG_NAMESPACE and short and short.startswith(RIG_NAMESPACE):
+        short = short[len(RIG_NAMESPACE):]
+    return short
 
 
 def _has_controller_shape(node):
@@ -1256,12 +1278,12 @@ def root_joint():
     rig tool declares (the toolkit's ``rig_base`` setup: ``Root`` on Murakami
     V010); else a top-level joint named root in any case.
     """
-    found = cmds.ls(ROOT_JOINT_NAME, long=True, type='joint') or []
+    found = scene_nodes(ROOT_JOINT_NAME, long=True, type='joint')
     if len(found) == 1:
         return found[0]
     try:
         import setup_reader
-        declared = setup_reader.root_joint()
+        declared = setup_reader.root_joint(RIG_NAMESPACE)
     except ImportError:
         declared = None
     if declared:
@@ -4403,6 +4425,7 @@ def _manifest_schema_module():
 # ---------------------------------------------------------------------------
 
 _NETWORK_MAX_DEPTH = 12
+POSED_CM = 5.0     # this far from the bind pose, the rig is posed
 REST_POSE_REPORT_CM = 0.01
 REST_POSE_REPORT_DEG = 0.05
 
@@ -4567,6 +4590,13 @@ def _module_setup(module, records):
 
 
 def scene_analysis(rig_name, modules_config):
+    """The pre-export checks, with keyed channels at rest as in the export."""
+    import rig_source
+    with rig_source.zeroed():
+        return _scene_analysis(rig_name, modules_config)
+
+
+def _scene_analysis(rig_name, modules_config):
     """Controllers per module and pre-export checks, from an in-memory manifest.
 
     Returns {'controllers': {module: [summary]}, 'checks': [{'status',
@@ -4675,10 +4705,20 @@ def scene_analysis(rig_name, modules_config):
             moved.append((distance, angle, name))
     if moved:
         moved.sort(reverse=True)
+        if moved[0][0] > POSED_CM:
+            check('red', 'Rest pose', moved[0][2],
+                  'the rig looks posed, not at rest: {:.1f} cm from the skin bind pose. Unreal would start from '
+                  'this pose. Zero the controls (keyed ones are zeroed by the export)'.format(moved[0][0]))
         check('gray', 'Rest pose', '{} joint(s)'.format(len(moved)),
               'rest pose differs from the skin bind pose (largest: {} {:.4f} cm / {:.3f} deg); '
               'Unreal starts these bones from the Maya rest pose automatically'.format(
                   moved[0][2], moved[0][0], moved[0][1]))
+
+    import rig_source
+    for text in rig_source.unkeyed_poses(export_test_poses.manifest_controls(manifest)):
+        check('orange', 'Unkeyed pose', text.split(' = ')[0],
+              '{} without a key in an animated scene: it becomes part of the exported rest pose. '
+              'Zero it (or key it)'.format(text))
 
     # Controller sliders that move transforms through a node network.
     switches = {(sw['control'], sw['attribute']) for sw in export_test_poses.switches(manifest)}
@@ -4926,6 +4966,18 @@ LAST_EXPORT_SUMMARY = {}
 
 
 def export(export_dir, filename_base, rig_name, modules_config):
+    """Export the rig at rest: keyed channels are at their defaults meanwhile
+    (rig_source.zeroed), so an animation scene doesn't export its pose."""
+    import rig_source
+    set_rig_namespace("")
+    if root_joint() is None and ":" in rig_source.rig_in_scene()["namespace"]:
+        raise RuntimeError("The rig is in namespace '{}': export it from its own file, or remove the namespace "
+                           "(Namespace Editor > merge with root).".format(rig_source.rig_in_scene()["namespace"]))
+    with rig_source.zeroed():
+        return _export_at_rest(export_dir, filename_base, rig_name, modules_config)
+
+
+def _export_at_rest(export_dir, filename_base, rig_name, modules_config):
     """
     Full export pipeline:
       1. Build the manifest from modules_config + scene-detected data.
@@ -4958,6 +5010,9 @@ def export(export_dir, filename_base, rig_name, modules_config):
 
     export_skeleton_and_meshes_fbx(fbx_path)
     verify_exported_fbx(fbx_path, manifest)
+    # Lets any scene holding this rig export clips for it.
+    with open(os.path.join(export_dir, "{}.manifest.json".format(filename_base)), "w") as handle:
+        handle.write(compact_json)
 
     # Controller shapes travel as mesh-only FBXs (tube meshes built from the
     # Maya curves). A failure here must not lose the rig export.

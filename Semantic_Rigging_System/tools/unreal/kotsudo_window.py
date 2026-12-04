@@ -112,7 +112,7 @@ def _when(mtime):
 # Settings (the chosen Control Rig, the build and clip options)
 # ---------------------------------------------------------------------------
 
-DEFAULTS = {"rig_path": "", "run_pose_check": True, "apply_materials": True, "add_layer": True,
+DEFAULTS = {"rig_path": "", "seen_open": "", "run_pose_check": True, "apply_materials": True, "add_layer": True,
             "check_clips": True}
 
 
@@ -150,10 +150,92 @@ def _open_rig_path():
     return rigs[0].get_path_name().split(".")[0] if rigs else ""
 
 
+def kotsudo_rigs():
+    """Control Rigs whose preview mesh was exported by Kotsudo (a manifest on it)."""
+    stamp = time.time()
+    cached = getattr(STATE, "rig_list", None)
+    if cached and stamp - cached[0] < 30:
+        return cached[1]
+    from rig_builder.metadata_reader import get_asset_metadata, read_manifest_document
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    meshes = {}
+    for data in registry.get_assets_by_class(unreal.TopLevelAssetPath("/Script/Engine", "SkeletalMesh")):
+        package = str(data.package_name)
+        if not package.startswith("/Game/"):
+            continue
+        try:
+            mesh = data.get_asset()
+            metadata = dict(get_asset_metadata(mesh))
+            metadata.update(get_asset_metadata(mesh.get_editor_property("skeleton")))
+            if read_manifest_document(metadata) is not None:
+                meshes[package] = True
+        except Exception:
+            continue
+    rigs = []
+    for data in registry.get_assets_by_class(
+            unreal.TopLevelAssetPath("/Script/ControlRigDeveloper", "ControlRigBlueprint")):
+        package = str(data.package_name)
+        if not package.startswith("/Game/") or "/Rigs/CR_" in package:
+            continue
+        mesh = data.get_asset().get_preview_mesh()
+        if mesh is not None and mesh.get_path_name().split(".")[0] in meshes:
+            rigs.append(package)
+    rigs.sort(key=lambda package: -(_asset_time(package) or 0.0))       # newest first
+    STATE.rig_list = (stamp, rigs)
+    return STATE.rig_list[1]
+
+
+def follow_open_rig():
+    """Switch to a Control Rig just opened in the editor. True when it changed.
+    Only a newly opened one counts, so a rig picked in the list stays."""
+    current = _open_rig_path()
+    if current == settings().get("seen_open"):
+        return False
+    _set("seen_open", current)
+    if not current or current == settings().get("rig_path"):
+        return False
+    _set("rig_path", current)
+    STATE.rig_list = None
+    STATE.checked = None
+    return True
+
+
+def _signature():
+    """What the window shows, cheaply: the rig and its clip files."""
+    folder = getattr(STATE, "folder", "")
+    files = sorted((p, os.path.getmtime(p)) for p in glob.glob(os.path.join(folder, "*.anim.json"))) if folder else []
+    return settings().get("rig_path"), files
+
+
+def _tick(delta):
+    """Once a second: follow the open Control Rig and new clips."""
+    STATE.wait = getattr(STATE, "wait", 0.0) + delta
+    if STATE.wait < 1.0:
+        return
+    STATE.wait = 0.0
+    try:
+        changed = follow_open_rig()
+        signature = _signature()
+        if changed or signature != getattr(STATE, "signature", signature):
+            rebuild()
+    except Exception as exc:
+        unreal.log_warning(f"[Kotsudo] Window refresh stopped: {exc}")
+        unreal.unregister_slate_post_tick_callback(STATE.tick)
+        STATE.tick = None
+
+
+def _start_tick():
+    if getattr(STATE, "tick", None) is not None:
+        unreal.unregister_slate_post_tick_callback(STATE.tick)
+    STATE.tick = unreal.register_slate_post_tick_callback(_tick)
+
+
 def rig_info():
     """{"path", "blueprint", "mesh", "name", "folder"} of the chosen Control Rig
     (the saved one, else the one open in the editor)."""
     path = settings().get("rig_path") or _open_rig_path()
+    if path and not unreal.EditorAssetLibrary.does_asset_exist(path):
+        path = _open_rig_path()         # the saved rig was deleted or moved
     info = {"path": path, "blueprint": None, "mesh": None, "name": "", "folder": ""}
     if not path or not unreal.EditorAssetLibrary.does_asset_exist(path):
         return info
@@ -410,7 +492,10 @@ def open_window():
     subsystem = unreal.get_editor_subsystem(unreal.EditorUtilitySubsystem)
     widget = subsystem.spawn_and_register_tab(blueprint)
     STATE.widget = widget
+    STATE.rig_list = None
+    follow_open_rig()
     rebuild()
+    _start_tick()
     return widget
 
 
@@ -453,6 +538,8 @@ def set_status(message, status="gray"):
 
 def _build(ui, root):
     info = rig_info()
+    STATE.folder = info["folder"]
+    STATE.signature = _signature()
     report = pose_report(info) if info["mesh"] else None
     clip_rows = clips(info) if info["mesh"] else []
 
@@ -474,6 +561,13 @@ def _build(ui, root):
                               "Work on the Control Rig open in the editor (remembered)."), padding=(6, 0, 0, 0))
     ui.add(rig_row, ui.button("Open", _open_rig_editor, "Open the Control Rig editor."), padding=(4, 0, 0, 0))
     ui.add(header, rig_row, padding=(0, 6, 0, 0))
+    others = [r for r in kotsudo_rigs() if r != info["path"]]
+    if others:
+        row = ui.hbox()
+        ui.add(row, ui.text("Other rigs  ", color="muted"), valign="center")
+        for path in others[:6]:
+            ui.add(row, ui.button(path.split("/")[-1], lambda p=path: _pick_rig(p), path), padding=(0, 0, 4, 0))
+        ui.add(header, row, padding=(0, 4, 0, 0))
     if info["folder"]:
         ui.add(header, ui.text("Files  " + info["folder"], color="muted"), padding=(0, 4, 0, 0))
     ui.add(root, ui.panel(header, padding=(10, 8, 10, 8)), padding=(6, 6, 6, 4))
@@ -638,6 +732,12 @@ def _show_page(index):
     rebuild()
 
 
+def _pick_rig(path):
+    _set("rig_path", path)
+    STATE.checked = None
+    set_status(f"Working on {path}.", "green")
+
+
 def _use_open_rig():
     path = _open_rig_path()
     if not path:
@@ -737,7 +837,8 @@ def _build_sequences(names):
                 if worst and s["check_clips"] else "")
         layer = " The Animator layer is added over the next few frames." if s["add_layer"] else ""
         set_status((f"{len(names)} retake sequence(s) built in {seconds:.0f} s.{tail}{layer}" if ok else
-                    "Building the sequences failed: see the Output Log."), "green" if ok else "red")
+                    "Building the sequences failed: see the Output Log."),
+                   "red" if not ok else _verdict_status(worst) if worst else "green")
 
 
 def _bake_final(names):

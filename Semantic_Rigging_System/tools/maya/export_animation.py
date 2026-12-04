@@ -372,9 +372,10 @@ def build_clip(manifest, clip_name, start, end, step=1.0):
     controls = etp.manifest_controls(manifest)
     found_switches = etp.switches(manifest)
     blendshape_plugs = [
-        (entry["morph"], "{}.{}".format(entry["blendshape"], entry["target"]))
+        (entry["morph"], "{}{}.{}".format(erm.RIG_NAMESPACE, entry["blendshape"], entry["target"]))
         for entry in (manifest.get("blendshapes") or [])
-        if entry.get("morph") and cmds.objExists("{}.{}".format(entry["blendshape"], entry["target"]))
+        if entry.get("morph")
+        and cmds.objExists("{}{}.{}".format(erm.RIG_NAMESPACE, entry["blendshape"], entry["target"]))
     ]
 
     # Channels and their sources, read once (they don't change over time).
@@ -476,7 +477,17 @@ def export_clip(manifest, export_dir, clip_name, start=None, end=None, bake_fbx=
     json_path = os.path.join(export_dir, base + ".json")
     fbx_path = os.path.join(export_dir, base + ".fbx")
 
-    document = build_clip(manifest, clip_name, start, end)
+    import rig_source
+    rig_source.bind_manifest(manifest)          # the scene must hold this rig
+    try:
+        document = build_clip(manifest, clip_name, start, end)
+        namespace = erm.RIG_NAMESPACE
+    finally:
+        erm.set_rig_namespace("")
+    if bake_fbx and namespace:
+        bake_fbx = False
+        document["notes"].append("no baked FBX: the rig is in namespace '{}' (Unreal doesn't need it "
+                                 "for key copy)".format(namespace))
     if bake_fbx:
         erm.export_skeleton_and_meshes_fbx(fbx_path, bake_range=(start, end))
         erm.verify_exported_fbx(fbx_path, manifest)

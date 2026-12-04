@@ -128,7 +128,7 @@ def manifest_controls(manifest):
     controls = {}
     for record in _records(manifest):
         maya_name = record.get("shape_source") or record.get("ue_control_name") or record.get("name")
-        matches = cmds.ls(maya_name, long=True) or cmds.ls(record.get("dag_path"), long=True) or []
+        matches = erm.scene_nodes(maya_name, long=True) or erm.scene_nodes(record.get("dag_path"), long=True)
         if len(matches) != 1:
             continue
         node = matches[0]
@@ -220,7 +220,7 @@ def switches(manifest):
         switch = ((module.get("params") or {}).get("switch")) or {}
         record = switch.get("control") or {}
         name = _record_name(record) if record else None
-        matches = cmds.ls(name, long=True) if name else []
+        matches = erm.scene_nodes(name, long=True)
         if not matches or not switch.get("attribute"):
             continue
         found.append({

@@ -57,6 +57,7 @@ except Exception:
 
 import export_rig_manifest as erm
 import export_animation as ea
+import rig_source
 import rig_tagger_tool as rt
 
 USER_ROLE = QtCore.Qt.UserRole
@@ -518,14 +519,19 @@ class KotsudoWindow(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         layout.setContentsMargins(0, 6, 0, 0)
         layout.addWidget(_muted(
             "Export a clip for Unreal: the animator's keys and every frame, in a sidecar next to the rig FBX. "
-            "Unreal puts the keys on the Control Rig (Kotsudo > Animation > 1). Export the rig first: the clip "
-            "uses its manifest."))
+            "Unreal puts the keys on the Control Rig (Kotsudo window, Animation). The rig is exported once, from "
+            "its own file; any scene holding that rig can then export clips for it."))
 
         form = QtWidgets.QFormLayout()
         name = cmds.optionVar(query="kotsudoClipName") if cmds.optionVar(exists="kotsudoClipName") else "clip"
         self._clip_name_field = QtWidgets.QLineEdit(name)
         self._clip_name_field.editingFinished.connect(self._update_clip_target)
         form.addRow("Clip name", self._clip_name_field)
+        self._clip_rig = QtWidgets.QComboBox()
+        self._clip_rig.setToolTip("The exported rig this clip plays on. The scene must hold the same rig "
+                                  "(opened, imported or referenced); the rig is not exported again.")
+        self._clip_rig.activated.connect(self._on_clip_rig_chosen)
+        form.addRow("For rig", self._clip_rig)
         range_row = QtWidgets.QHBoxLayout()
         self._clip_start = QtWidgets.QSpinBox()
         self._clip_end = QtWidgets.QSpinBox()
@@ -1232,6 +1238,10 @@ class KotsudoWindow(MayaQWidgetDockableMixin, QtWidgets.QWidget):
 
     def _analyze_scene(self, *args, quiet=False):
         """Run the pre-export analysis; returns it (None on failure)."""
+        if rig_source.rig_in_scene()["namespace"]:
+            if not quiet:
+                self._say("The rig is referenced here: check it in its own file.", "warn")
+            return None
         started = time.time()
         if not quiet:
             self._say("Running the full check…")
@@ -1324,6 +1334,10 @@ class KotsudoWindow(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             self._say("Set a rig name and a folder.", "warn")
             return
         self._modules = modules
+        source = rig_source.rig_in_scene()
+        if source["file"]:
+            self._export_reference(source["file"], export_dir, filename, rig_name)
+            return
         self._analyze_scene(quiet=True)
         errors = [i for i in self._issues() if i[0] == "red"]
         if errors:
@@ -1352,6 +1366,27 @@ class KotsudoWindow(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self._export_result.setText(self._export_summary_text(0).replace("\n", "   ·   "))
         self._say("Exported {}{}.".format(fbx_path, " ({} item(s) to review)".format(reviews) if reviews else ""),
                   "ok")
+
+    def _export_reference(self, rig_file, export_dir, filename, rig_name):
+        """The rig is referenced: export its own file, in a background Maya."""
+        self._say("Exporting {} in the background (the saved file, not this scene)…".format(
+            os.path.basename(rig_file)))
+        self.setEnabled(False)
+        try:
+            fbx_path, summary = rig_source.export_referenced_rig(
+                rig_file, export_dir, filename, rig_name, pump=QtWidgets.QApplication.processEvents)
+        except Exception as exc:
+            self._say("Export failed: {}".format(exc), "error")
+            return
+        finally:
+            self.setEnabled(True)
+        self._save_export_fields()
+        erm.LAST_EXPORT_SUMMARY.clear()
+        erm.LAST_EXPORT_SUMMARY.update(summary)
+        self.refresh_module_list()
+        self._update_clip_target()
+        self._export_result.setText(self._export_summary_text(0).replace("\n", "   ·   "))
+        self._say("Exported {} from {}.".format(fbx_path, os.path.basename(rig_file)), "ok")
 
     def _export_summary_text(self, blendshape_count):
         summary = getattr(erm, "LAST_EXPORT_SUMMARY", {}) or {}
@@ -1461,15 +1496,49 @@ class KotsudoWindow(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self._clip_start.setValue(int(round(start)))
         self._clip_end.setValue(int(round(end)))
 
-    def _clip_export_dir(self):
-        text = self._export_dir_field.text().strip() if hasattr(self, "_export_dir_field") else ""
-        return text or ea.default_export_dir()
+    def _refresh_clip_rigs(self):
+        """The rigs already exported, newest choice kept."""
+        rigs = rig_source.find_rigs(self._export_dir_field.text().strip(), ea.default_export_dir())
+        wanted = self._clip_rig.currentData() or (
+            cmds.optionVar(query="kotsudoClipRig") if cmds.optionVar(exists="kotsudoClipRig") else None)
+        paths = [path for path, _ in rigs]
+        if wanted not in paths:
+            manifest = self._own_manifest()
+            base = ea.rig_base_name(manifest) if manifest else None
+            same = [p for p in paths if os.path.splitext(os.path.basename(p))[0] == base]
+            wanted = (same or paths or [None])[0]
+        self._clip_rig.clear()
+        for path, _ in rigs:
+            self._clip_rig.addItem("{}   ({})".format(os.path.basename(path),
+                                                      self._compact_path(os.path.dirname(path))), path)
+        if wanted:
+            self._clip_rig.setCurrentIndex(paths.index(wanted))
 
-    def _scene_manifest(self):
+    def _on_clip_rig_chosen(self, *_):
+        cmds.optionVar(stringValue=("kotsudoClipRig", self._clip_rig.currentData() or ""))
+        self.refresh_animation()
+
+    def _own_manifest(self):
         try:
             return ea.manifest_from_scene()
         except Exception:
             return None
+
+    def _clip_export_dir(self):
+        rig = self._clip_rig.currentData() if hasattr(self, "_clip_rig") else None
+        if rig:
+            return os.path.dirname(rig)         # clips live next to their rig
+        text = self._export_dir_field.text().strip() if hasattr(self, "_export_dir_field") else ""
+        return text or ea.default_export_dir()
+
+    def _scene_manifest(self):
+        rig = self._clip_rig.currentData() if hasattr(self, "_clip_rig") else None
+        if rig and os.path.isfile(rig):
+            manifest = rig_source.load_manifest(rig)
+            if manifest:
+                # The file name decides the clip's name, whatever the manifest was first called.
+                return dict(manifest, poses_file=os.path.splitext(os.path.basename(rig))[0] + ".poses.json")
+        return self._own_manifest()
 
     def _update_clip_target(self, manifest=None):
         if not hasattr(self, "_clip_target_label"):
@@ -1568,6 +1637,7 @@ class KotsudoWindow(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         if not hasattr(self, "_anim_tree"):
             return
         self._anim_tree.clear()
+        self._refresh_clip_rigs()
         manifest = self._scene_manifest()
         self._update_clip_target(manifest)
         self.refresh_clips(manifest)
@@ -1576,11 +1646,14 @@ class KotsudoWindow(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             return
         try:
             import export_test_poses as etp
+            rig_source.bind_manifest(manifest)
             controls = etp.manifest_controls(manifest)
             scan = ea.scan_animation(manifest, controls)
         except Exception as exc:
-            self._anim_summary.setText("Scan failed: {}".format(exc))
+            self._anim_summary.setText(str(exc))
             return
+        finally:
+            erm.set_rig_namespace("")
         keyed_controls = keyed_channels = total_keys = 0
         for name, plan in sorted(scan["channels"].items()):
             keyed, keys, notes = [], 0, []
@@ -1623,7 +1696,7 @@ class KotsudoWindow(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         """Export the clip from the tab's fields; returns export_animation's summary."""
         clip = ea.sanitize_clip_name(self._clip_name_field.text())
         cmds.optionVar(stringValue=("kotsudoClipName", clip))
-        return ea.export_clip(ea.manifest_from_scene(), self._clip_export_dir(), clip,
+        return ea.export_clip(self._scene_manifest() or ea.manifest_from_scene(), self._clip_export_dir(), clip,
                               float(self._clip_start.value()), float(self._clip_end.value()),
                               bake_fbx=self._clip_bake_check.isChecked())
 
