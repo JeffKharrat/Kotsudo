@@ -71,12 +71,37 @@ def _delete_if_exists(path):
             raise RuntimeError(f"Could not delete {path} (open in an editor?). Close it and run again.")
 
 
+def _actor_mesh(actor):
+    component = actor.skeletal_mesh_component
+    if hasattr(component, "get_skeletal_mesh_asset"):
+        return component.get_skeletal_mesh_asset()
+    return component.get_editor_property("skeletal_mesh")
+
+
+def _set_actor_mesh(actor, mesh):
+    component = actor.skeletal_mesh_component
+    if hasattr(component, "set_skeletal_mesh_asset"):
+        component.set_skeletal_mesh_asset(mesh)
+    else:
+        component.set_skeletal_mesh(mesh)
+
+
 def _level_actor(mesh, label):
     """The Skeletal Mesh actor labelled ``label`` in the open level (made at
-    the origin with ``mesh`` if there is none)."""
+    the origin with ``mesh`` if there is none). An existing actor that no
+    longer shows ``mesh`` gets it back: re-importing the mesh can leave the
+    actor empty, and the Anim Sequence export then finds no skeletal mesh
+    ("No skel mesh found in Sequencer")."""
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     for actor in actors.get_all_level_actors():
         if actor.get_actor_label() == label and isinstance(actor, unreal.SkeletalMeshActor):
+            shown = _actor_mesh(actor)
+            if mesh is not None and (shown is None or shown.get_path_name() != mesh.get_path_name()):
+                _set_actor_mesh(actor, mesh)
+                if _actor_mesh(actor) is None:
+                    raise RuntimeError(f"Could not give '{label}' the mesh {mesh.get_name()}.")
+                _log(f"'{label}' showed {shown.get_name() if shown else 'no mesh'}; "
+                     f"it shows {mesh.get_name()} again (save the level to keep it).")
             return actor
     actor = actors.spawn_actor_from_object(mesh, unreal.Vector(0.0, 0.0, 0.0), unreal.Rotator(0.0, 0.0, 0.0))
     if actor is None:
