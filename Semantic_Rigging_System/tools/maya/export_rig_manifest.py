@@ -744,7 +744,10 @@ def _register_controller_shape(node, origin_world):
         return None
     strands = [{'points': s['points'], 'closed': s['closed']} for s in full]
 
-    payload = json.dumps(strands, separators=(',', ':'), sort_keys=True)
+    # The tube version is part of the id, so a change to how tubes are built
+    # gives new shape names and Unreal imports the new meshes.
+    import shape_tube
+    payload = 'tube{}:'.format(shape_tube.TUBE_VERSION) + json.dumps(strands, separators=(',', ':'), sort_keys=True)
     shape_id = hashlib.md5(payload.encode('utf-8')).hexdigest()[:12]
     _SHAPE_RAW.setdefault(shape_id, [{'raw': s['raw'], 'closed': s['closed']} for s in full])
     if shape_id not in _SHAPE_REGISTRY:
@@ -4807,39 +4810,12 @@ def validate_manifest_or_raise(manifest):
 
 
 def _tube_mesh_data(strands, radius):
-    """Square-section tube around each polyline. Returns (points, counts, connects)."""
-    points, counts, connects = [], [], []
+    """One continuous, round tube around each polyline (see shape_tube.py).
 
-    def _norm(v):
-        length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) ** 0.5
-        return [c / length for c in v] if length > 1e-9 else [0.0, 0.0, 0.0]
-
-    def _cross(a, b):
-        return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-
-    for strand in strands:
-        line = [list(p) for p in strand['raw']]
-        if strand.get('closed') and len(line) > 2 and line[0] != line[-1]:
-            line.append(list(line[0]))
-        for a, b in zip(line[:-1], line[1:]):
-            direction = _norm([b[i] - a[i] for i in range(3)])
-            if direction == [0.0, 0.0, 0.0]:
-                continue
-            helper = [0.0, 1.0, 0.0] if abs(direction[1]) < 0.9 else [1.0, 0.0, 0.0]
-            side = _norm(_cross(direction, helper))
-            up = _cross(direction, side)
-            corners = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
-            base = len(points)
-            for end in (a, b):
-                for su, uu in corners:
-                    points.append([
-                        end[i] + radius * (su * side[i] + uu * up[i]) for i in range(3)
-                    ])
-            for k in range(4):
-                k2 = (k + 1) % 4
-                counts.append(4)
-                connects.extend([base + k, base + k2, base + 4 + k2, base + 4 + k])
-    return points, counts, connects
+    Returns (points, counts, connects) for MFnMesh.create.
+    """
+    import shape_tube
+    return shape_tube.tube_mesh(strands, radius)
 
 
 def _create_shape_mesh(shape_id, strands):
@@ -4859,6 +4835,11 @@ def _create_shape_mesh(shape_id, strands):
     transform = om2.MFnMesh().create(point_array, om2.MIntArray(counts), om2.MIntArray(connects))
     dag = om2.MFnDagNode(transform)
     name = cmds.rename(dag.fullPathName(), SHAPE_MESH_PREFIX + shape_id)
+    try:
+        # Smooth around the tube, sharp across a corner of the curve.
+        cmds.polySoftEdge(name, angle=60, constructionHistory=False)
+    except Exception:
+        pass
     try:
         cmds.sets(name, edit=True, forceElement='initialShadingGroup')
     except Exception:
