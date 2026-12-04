@@ -130,9 +130,23 @@ Ordered by gain for the effort.
    Together (ribbon, space switch, offset groups) on V11: 504 s -> 269 s,
    3,455 -> 1,843 nodes. Next candidate: the spline chord walk (about
    1,000 nodes).
-   Seen on the way: a rebuild over an existing rig asset scores the ribbons
-   up to 0.034 cm differently from a build into a fresh asset (both
-   methods agree on each); not investigated.
+   *One shared library 2026-12-04*: the functions now live in one Control
+   Rig asset, `/Game/RigBuilder/Kotsudo_Functions` (public functions), and
+   every rig calls into it (`SHARED_FUNCTIONS` in `strip_functions.py`).
+   Unreal deletes every call to a function removed from its library, in
+   every rig, so a shared function is never removed or rebuilt in place:
+   each is built under a temporary name, then named after a fingerprint of
+   its nodes and links (`Kotsudo_StripPin5_8bd3c3`). Same maths reuses the
+   existing function; changed maths adds a new one beside it, and rigs not
+   yet rebuilt keep the old one. Nothing deletes stale functions yet. V11
+   copy: 7 functions, build 265 s, pose check identical to the in-rig copies.
+   Seen on the way: a rebuild over an existing rig asset scored the ribbons
+   up to 0.034 cm differently from a build into another asset. Explained
+   2026-12-04: only the four near-straight limbs and their ribbons differ,
+   in their RAW numbers (a straight knee or elbow moves ~0.15 cm for a reach
+   under a micrometre different). Scored on the unexplained error
+   (pose_harness.explain_straight), MurakamiV11 and a copy agree on 24 of
+   31 modules exactly and on the other 7 within 0.007 deg and 0.001 cm.
 4. **Maya: cache the scene reads** listed above (about 15 s of 36 s).
 5. **Pose check on demand.** It already costs 2 s; keep it in the build.
 6. **Long term: a compiled solver.** The setup ribbons and splines become

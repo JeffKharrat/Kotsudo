@@ -361,19 +361,16 @@ def _linear_translate(group):
 
 
 def _driven_translate_function(context):
+    from . import strip_functions
+
+    return strip_functions.get_function(
+        context, f"{strip_functions.FUNCTION_PREFIX}DrivenTranslate",
+        lambda asset, function: _build_driven_translate(context, asset, function))
+
+
+def _build_driven_translate(context, rig, function):
     from . import graph_utils, setup_math, strip_functions
 
-    cache = context.__dict__.setdefault("_kotsudo_functions", {})
-    name = f"{strip_functions.FUNCTION_PREFIX}DrivenTranslate"
-    if name in cache:
-        return cache[name]
-    rig = context.rig
-    library, controller = strip_functions._library(rig)
-    if library.find_function(name) is not None:
-        controller.remove_function_from_library(name, False, False)
-    function = controller.add_function_to_library(name, True, unreal.Vector2D(0, 0), False, False)
-    if function is None or str(function.get_name()) != name:
-        raise RuntimeError(f"could not create the function '{name}'")
     graph = function.get_contained_graph()
     inner = rig.get_controller(graph)
     vector = ("FVector", "/Script/CoreUObject.Vector", "(X=0,Y=0,Z=0)")
@@ -414,12 +411,6 @@ def _driven_translate_function(context):
     graph_utils.connect_exec(inner, graph, "Entry", setter)
     graph_utils.connect_exec(inner, graph, setter, "Return")
     strip_functions._lay_out(inner, graph)
-    try:
-        controller.set_node_category(function, "Kotsudo", False, False)
-    except Exception:
-        pass
-    cache[name] = function
-    return function
 
 
 def _call_driven_translate(context, base, group, linear, constant, null):

@@ -51,25 +51,10 @@ def enum_switch(parents, name):
 
 def space_switch(context, unit, count):
     """The rig's space-switch function for ``unit`` with ``count`` targets."""
-    cache = context.__dict__.setdefault("_kotsudo_functions", {})
     short = unit.__name__.replace("RigUnit_", "")
     name = f"{strip_functions.FUNCTION_PREFIX}Space_{short}_{count}"
-    if name in cache:
-        return cache[name]
-    rig = context.rig
-    library, controller = strip_functions._library(rig)
-    if library.find_function(name) is not None:
-        controller.remove_function_from_library(name, False, False)
-    function = controller.add_function_to_library(name, True, unreal.Vector2D(0, 0), False, False)
-    if function is None or str(function.get_name()) != name:
-        raise RuntimeError(f"could not create the function '{name}'")
-    _build_body(context, rig, function, unit, count)
-    try:
-        controller.set_node_category(function, "Kotsudo", False, False)
-    except Exception:
-        pass
-    cache[name] = function
-    return function
+    return strip_functions.get_function(
+        context, name, lambda asset, function: _build_body(context, asset, function, unit, count))
 
 
 def _build_body(context, rig, function, unit, count):

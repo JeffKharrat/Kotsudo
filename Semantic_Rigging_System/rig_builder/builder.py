@@ -991,6 +991,8 @@ class RigBuilder:
 
         if built_modules and self.rig:
             self._resume_graph_updates()
+            if context:
+                strip_functions.finish_library(context, self.logger.log)
             self.logger.log("[RigBuilder] Compiling rig")
             self.compile_rig()
             if context and self.bake_rest_corrections(context):

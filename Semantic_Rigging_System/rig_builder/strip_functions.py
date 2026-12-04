@@ -30,10 +30,130 @@ from . import graph_utils, setup_math
 FUNCTION_PREFIX = "Kotsudo_"
 _IDENTITY = setup_math.transform([0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0])
 
+# The functions live in ONE Control Rig asset that every built rig calls
+# (public functions), instead of a copy in each rig. False: each rig keeps its
+# own copy in its local function library (the earlier behaviour).
+SHARED_FUNCTIONS = True
+SHARED_LIBRARY_PATH = "/Game/RigBuilder/Kotsudo_Functions"
+
 
 def _library(rig):
     library = rig.get_local_function_library()
     return library, rig.get_controller(library)
+
+
+def _host(context):
+    """(asset, library, controller) the functions are built in: the shared
+    library asset (made on first use), or the rig itself."""
+    host = context.__dict__.get("_kotsudo_host")
+    if host is not None:
+        return host
+    asset = context.rig
+    if SHARED_FUNCTIONS:
+        assets = unreal.EditorAssetLibrary
+        if assets.does_asset_exist(SHARED_LIBRARY_PATH):
+            asset = assets.load_asset(SHARED_LIBRARY_PATH)
+        else:
+            asset = unreal.ControlRigBlueprintFactory.create_new_control_rig_asset(SHARED_LIBRARY_PATH)
+        if asset is None:
+            raise RuntimeError(f"could not open or create the function library {SHARED_LIBRARY_PATH}")
+        try:
+            context.__dict__["_kotsudo_host_recompile"] = asset.get_auto_vm_recompile()
+            asset.set_auto_vm_recompile(False)
+        except Exception:
+            pass
+    library, controller = _library(asset)
+    host = (asset, library, controller)
+    context.__dict__["_kotsudo_host"] = host
+    return host
+
+
+def _fingerprint(graph):
+    """A short hash of a function body: its nodes (type and pin values) and
+    links. Same maths, same hash -- whatever rig built it."""
+    import hashlib
+    lines = []
+
+    def pins(pin, out):
+        out.append(f"{pin.get_pin_path()}={pin.get_default_value()}")
+        for sub in pin.get_sub_pins() or []:
+            pins(sub, out)
+
+    for node in sorted(graph.get_nodes() or [], key=lambda n: str(n.get_name())):
+        struct = node.get_script_struct() if hasattr(node, "get_script_struct") else None
+        lines.append(f"{node.get_name()}:{type(node).__name__}:{struct.get_name() if struct else ''}")
+        if hasattr(node, "get_template_notation"):
+            try:
+                lines.append(str(node.get_notation()))
+            except Exception:
+                pass
+        for pin in node.get_pins() or []:
+            pins(pin, lines)
+    for link in graph.get_links() or []:
+        lines.append(f"{link.get_source_pin().get_pin_path()}->{link.get_target_pin().get_pin_path()}")
+    return hashlib.sha1("\n".join(sorted(lines)).encode("utf-8")).hexdigest()[:6]
+
+
+def get_function(context, name, build_body):
+    """The function ``name`` (Kotsudo_...), built on first use in this build.
+
+    ``build_body(asset, function)`` adds its pins and nodes. Shared: the body
+    is built under a temporary name, then named after its fingerprint
+    (``<name>_<hash>``). When a function of that name already exists (same
+    maths, built by an earlier build of any rig), it is used and the new
+    copy deleted. A function another rig calls is never removed or edited:
+    Unreal deletes every call to a function removed from its library, in
+    every rig."""
+    cache = context.__dict__.setdefault("_kotsudo_functions", {})
+    if name in cache:
+        return cache[name]
+    asset, library, controller = _host(context)
+    build_name = f"{name}__Build" if SHARED_FUNCTIONS else name
+    if library.find_function(build_name) is not None:
+        controller.remove_function_from_library(build_name, False, False)
+    function = controller.add_function_to_library(build_name, True, unreal.Vector2D(0, 0), False, False)
+    if function is None or str(function.get_name()) != build_name:
+        raise RuntimeError(f"could not create the function '{build_name}'")
+    build_body(asset, function)
+    if SHARED_FUNCTIONS:
+        final = f"{name}_{_fingerprint(function.get_contained_graph())}"
+        existing = library.find_function(final)
+        if existing is not None:
+            controller.remove_function_from_library(build_name, False, False)
+            function = existing
+        else:
+            if not controller.rename_function(build_name, final, False, False):
+                raise RuntimeError(f"could not name the function '{final}'")
+            function = library.find_function(final)
+            controller.mark_function_as_public(final, True, False, False)
+            context.__dict__.setdefault("_kotsudo_new_functions", []).append(final)
+    try:
+        controller.set_node_category(function, "Kotsudo", False, False)
+    except Exception:
+        pass
+    cache[name] = function
+    return function
+
+
+def finish_library(context, log):
+    """Compile and save the shared library when this build added functions
+    (before the rig compiles: its calls read the compiled functions)."""
+    host = context.__dict__.get("_kotsudo_host")
+    if not SHARED_FUNCTIONS or host is None:
+        return
+    asset = host[0]
+    try:
+        asset.set_auto_vm_recompile(context.__dict__.get("_kotsudo_host_recompile", True))
+    except Exception:
+        pass
+    added = context.__dict__.get("_kotsudo_new_functions") or []
+    used = sorted(str(f.get_name()) for f in (context.__dict__.get("_kotsudo_functions") or {}).values())
+    if added:
+        unreal.BlueprintEditorLibrary.compile_blueprint(asset)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(asset, False):
+            log(f"[RigBuilder] Warning: could not save {SHARED_LIBRARY_PATH}; save it by hand.")
+    log(f"[RigBuilder] Shared functions ({SHARED_LIBRARY_PATH}): {len(used)} used, {len(added)} new"
+        + (f" ({', '.join(added)})" if added else "") + ".")
 
 
 def remove_functions(rig):
@@ -53,25 +173,9 @@ def remove_functions(rig):
 
 
 def strip_pin(context, columns):
-    """The rig's Kotsudo_StripPin<columns> function, built on first use."""
-    cache = context.__dict__.setdefault("_kotsudo_functions", {})
-    name = f"{FUNCTION_PREFIX}StripPin{columns}"
-    if name in cache:
-        return cache[name]
-    rig = context.rig
-    library, controller = _library(rig)
-    if library.find_function(name) is not None:
-        controller.remove_function_from_library(name, False, False)
-    function = controller.add_function_to_library(name, True, unreal.Vector2D(0, 0), False, False)
-    if function is None or str(function.get_name()) != name:
-        raise RuntimeError(f"could not create the function '{name}'")
-    _build_strip_pin_body(context, rig, function, columns)
-    try:
-        controller.set_node_category(function, "Kotsudo", False, False)
-    except Exception:
-        pass
-    cache[name] = function
-    return function
+    """The Kotsudo_StripPin<columns> function, built on first use."""
+    return get_function(context, f"{FUNCTION_PREFIX}StripPin{columns}",
+                        lambda asset, function: _build_strip_pin_body(context, asset, function, columns))
 
 
 def _build_strip_pin_body(context, rig, function, columns):
