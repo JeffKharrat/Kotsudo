@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rig Workbook</title>
+<!--
+  Kotsudo rig workbook: a course on the matrix setups in Maya and how Kotsudo rebuilds them in Unreal.
+  Source of truth: docs/course/kotsudo-rig-course.html in the repo; published as a claude.ai artifact.
+  Teaching rules (the user's choices, 2026-12-04):
+  - Each node alone first (what goes in, what comes out, one plain sentence), then the chain built up node by node.
+  - Maya and Unreal side by side, matching nodes paired. Teal = Maya, amber = Unreal.
+  - An everyday comparison before any node name. Pictures you can move. A short quiz per chapter.
+  - Maths: shown gently, as pictures first and numbers second. The learner is rusty but curious.
+  - Order: foundations, control stack, FK chain, space switch, IK/FK limb, ribbon, spline spine.
+    Delivered one or two chapters at a time.
+  - Every node and name comes from the real Murakami V11 scene (AutodeskMaya/Murakami_V11.ma) and the real builder.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Instrument+Sans:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* VOICE: a patient workshop teacher; calm, concrete, one idea at a time.
+   IDEA: a rigger's lab workbook: each lesson pairs a plain explanation with a bench you can move.
+   PICTURE: live 2D benches where cards (matrices) stack, undo and blend under your sliders.
+   COLOUR and TYPE: paper white / deep slate at night; teal = Maya, amber = Unreal, red/green = X/Y arrows, violet = "the wrong way". Instrument Sans + Atkinson Hyperlegible.
+   LAYOUT: sticky chapter list left, one reading column; each lesson = text left, bench right, stacking below 900px. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbfbf9,#15191c);--panel:light-dark(#ffffff,#1d2327);--sunk:light-dark(#f0f2ef,#262d32);
+  --ink:light-dark(#1c2124,#e7ebe9);--muted:light-dark(#5b6563,#9fa9a6);--line:light-dark(#d9dedb,#36403f);
+  --maya:light-dark(#0b7480,#4fc1cc);--maya-soft:light-dark(#ddf0f1,#16383c);
+  --ue:light-dark(#b05607,#f0a256);--ue-soft:light-dark(#fbeedf,#3d2c19);
+  --x:light-dark(#d23c2f,#ff6f61);--y:light-dark(#2c8a3d,#6fd07e);--wrong:light-dark(#7d3cc4,#b98af0);
+  --ok:light-dark(#2c7a35,#7ccf86);
+  --body:"Atkinson Hyperlegible","Segoe UI",system-ui,sans-serif;--head:"Instrument Sans","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 var(--body);overflow-x:clip}
+.wrap{display:grid;grid-template-columns:240px minmax(0,1fr);max-width:1320px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:15px}
+nav.toc b{display:block;font:700 13px var(--head);color:var(--muted);margin:18px 0 6px}
+nav.toc a{display:block;color:var(--ink);text-decoration:none;padding:5px 8px;border-radius:6px}
+nav.toc a:hover,nav.toc a:focus-visible{background:var(--sunk);outline:none}
+nav.toc .soon{color:var(--muted);padding:5px 8px;display:block}
+main{padding:clamp(20px,4vw,56px) clamp(16px,4vw,56px) 80px}
+h1{font:700 clamp(32px,4.5vw,48px)/1.05 var(--head);margin:0 0 14px;text-wrap:balance}
+h2{font:700 clamp(26px,3vw,34px)/1.1 var(--head);margin:0 0 10px;text-wrap:balance}
+h3{font:700 21px/1.25 var(--head);margin:34px 0 8px}
+p{margin:0 0 12px;max-width:68ch}
+.lead{font-size:19px;color:var(--muted);max-width:62ch}
+code,.mono{font:14px var(--mono);overflow-wrap:anywhere}
+code{background:var(--sunk);padding:1px 5px;border-radius:4px}
+.chapter{border-top:1px solid var(--line);padding-top:44px;margin-top:56px}
+.chapter-tag{font:700 15px var(--head);color:var(--maya);margin-bottom:6px}
+.lesson{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:28px;align-items:start;margin:22px 0 10px}
+.lesson>div>p:last-child{margin-bottom:0}
+@media(max-width:1300px){.lesson{grid-template-columns:minmax(0,1fr)}.lesson>.bench{max-width:680px}}
+@media(max-width:1000px){.wrap{grid-template-columns:minmax(0,1fr)}nav.toc{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:2px 8px;padding:14px}nav.toc b{width:100%;margin:6px 0 0}}
+.analogy{background:var(--sunk);border-radius:10px;padding:12px 16px;margin:0 0 14px;max-width:68ch}
+.analogy::before{content:"Picture it";display:block;font:700 13px var(--head);color:var(--muted);margin-bottom:2px}
+.key{border-left:4px solid var(--maya);padding:4px 0 4px 14px;margin:14px 0;max-width:66ch}
+.key.ue{border-color:var(--ue)}
+.bench{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.bench svg{display:block;width:100%;height:auto;touch-action:none}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px 16px;margin-top:8px}
+.controls label{display:flex;flex-direction:column;font-size:14px;color:var(--muted)}
+.controls label span.v{font:600 13px var(--mono);color:var(--ink)}
+input[type=range]{width:100%;height:32px;accent-color:var(--maya)}
+input[type=range].ue{accent-color:var(--ue)}
+button{font:600 15px var(--body);min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--sunk);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--wrong);color:#fff;border-color:var(--wrong)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--maya);outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.cap{font-size:14px;color:var(--muted);margin-top:8px}
+.cards{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;font:13px var(--mono)}
+.card{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg)}
+.card .t{font:700 12px var(--head);color:var(--muted);margin-bottom:2px}
+.card table{border-collapse:collapse}
+.card td{padding:1px 6px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.card tr.rx td{color:var(--x)}.card tr.ry td{color:var(--y)}.card tr.rp td{color:var(--ink);font-weight:600}
+.card td.lbl{text-align:left;font:12px var(--body);color:var(--muted)}
+.op{font:700 20px var(--head);color:var(--muted)}
+/* node diagrams */
+.nodes{display:grid;gap:10px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:700px){.pair{grid-template-columns:minmax(0,1fr)}}
+.side{border-radius:12px;padding:12px;border:1px solid var(--line)}
+.side.maya{background:var(--maya-soft);border-color:var(--maya)}
+.side.ue{background:var(--ue-soft);border-color:var(--ue)}
+.side h4{font:700 16px var(--head);margin:0 0 8px}
+.side.maya h4{color:var(--maya)}.side.ue h4{color:var(--ue)}
+.flow{list-style:none;margin:0;padding:0;counter-reset:f}
+.flow li{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px 8px 40px;margin-bottom:22px}
+.flow li:last-child{margin-bottom:0}
+.flow li::before{counter-increment:f;content:counter(f);position:absolute;left:10px;top:9px;width:22px;height:22px;border-radius:50%;background:var(--sunk);font:700 13px/22px var(--head);text-align:center}
+.flow li:not(:last-child)::after{content:"";position:absolute;left:50%;bottom:-20px;width:2px;height:18px;background:var(--line-arrow,var(--muted))}
+.side.maya .flow li:not(:last-child)::after{background:var(--maya)}.side.ue .flow li:not(:last-child)::after{background:var(--ue)}
+.flow .nn{font:600 14px var(--mono);display:block}
+.flow .nt{font:12px var(--mono);color:var(--muted)}
+.flow .nd{font-size:15px;display:block;margin-top:2px}
+table.t{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+table.t th,table.t td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+table.t th{font:700 14px var(--head);color:var(--muted)}
+table.t td.m{color:var(--maya);font:600 14px var(--mono)}table.t td.u{color:var(--ue);font:600 14px var(--mono)}
+.scroll{overflow-x:auto}
+/* quiz */
+.quiz{background:var(--sunk);border-radius:12px;padding:16px 18px;margin-top:30px}
+.quiz h3{margin-top:0}
+.q{margin:14px 0 0}
+.q p{font-weight:700;margin-bottom:6px}
+.q .opts{display:flex;flex-direction:column;gap:6px}
+.q button{text-align:left;font-weight:400;background:var(--panel)}
+.q button.right{border-color:var(--ok);box-shadow:inset 4px 0 0 var(--ok)}
+.q button.wrongpick{border-color:var(--wrong);box-shadow:inset 4px 0 0 var(--wrong)}
+.q .fb{font-size:15px;margin-top:6px;min-height:1.2em}
+.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:18px 0}
+.map a,.map div{display:block;border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-decoration:none;color:var(--ink);background:var(--panel)}
+.map .n{font:700 13px var(--head);color:var(--muted)}
+.map .ttl{font:700 17px var(--head);display:block}
+.map .ready{border-color:var(--maya)}
+.map div{opacity:.6}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:15px;margin:10px 0 0}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}
+svg text{font-family:var(--body)}
+svg .lbl{font-size:13px;fill:var(--ink)}
+svg .sm{font-size:12px;fill:var(--muted)}
+footer{margin-top:60px;color:var(--muted);font-size:14px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="Chapters">
+  <b>Start here</b>
+  <a href="#welcome">How this workbook works</a>
+  <b>Chapter 1 · Foundations</b>
+  <a href="#m-card">1.1 A matrix is a card</a>
+  <a href="#m-stack">1.2 Stacking cards</a>
+  <a href="#m-undo">1.3 Undoing a card</a>
+  <a href="#m-pack">1.4 Packing and unpacking</a>
+  <a href="#m-blend">1.5 Blending two cards</a>
+  <a href="#m-opm">1.6 The hidden parent slot</a>
+  <a href="#m-ue">1.7 The same ideas in Unreal</a>
+  <a href="#q1">Quiz 1</a>
+  <b>Chapter 2 · The control stack</b>
+  <a href="#s-what">2.1 Four layers</a>
+  <a href="#s-zro">2.2 ZRO holds the rest</a>
+  <a href="#s-length">2.3 The length slider</a>
+  <a href="#s-ue">2.4 The same stack in Unreal</a>
+  <a href="#q2">Quiz 2</a>
+  <b>Coming next</b>
+  <span class="soon">3 · FK chain</span>
+  <span class="soon">4 · Space switch</span>
+  <span class="soon">5 · IK/FK limb</span>
+  <span class="soon">6 · Ribbon</span>
+  <span class="soon">7 · Spline spine</span>
+</nav>
+
+<main>
+<header id="welcome">
+  <h1>Rig workbook: matrix setups in Maya and Unreal</h1>
+  <p class="lead">A course on how Murakami's rig is wired: what each node does on its own, how a few of them together make a control, a chain or a space switch, and how Kotsudo rebuilds the same thing in Unreal.</p>
+  <p>No Python and no algebra needed. Every idea starts with a picture you can move. The numbers are there when you want them, and you can always ignore them.</p>
+  <p>Everything here is taken from your real scene, <code>Murakami_V11.ma</code>, and from what Kotsudo builds in Unreal. When you see a name like <code>C_Blue1FK_CTL</code>, it exists in your rig.</p>
+  <div class="legend" aria-label="Colour code">
+    <span><i style="background:var(--maya)"></i>Maya</span>
+    <span><i style="background:var(--ue)"></i>Unreal</span>
+    <span><i style="background:var(--x)"></i>an object's X arrow</span>
+    <span><i style="background:var(--y)"></i>its Y arrow</span>
+    <span><i style="background:var(--wrong)"></i>"what goes wrong if…"</span>
+  </div>
+  <div class="map" aria-label="Course map">
+    <a class="ready" href="#ch1"><span class="n">Chapter 1</span><span class="ttl">Foundations</span>Matrices, without the maths fear</a>
+    <a class="ready" href="#ch2"><span class="n">Chapter 2</span><span class="ttl">The control stack</span>ZRO, OFF, CTL and length</a>
+    <div><span class="n">Chapter 3</span><span class="ttl">FK chain</span>Outputs drive joints</div>
+    <div><span class="n">Chapter 4</span><span class="ttl">Space switch</span>choice between parents</div>
+    <div><span class="n">Chapter 5</span><span class="ttl">IK/FK limb</span>two chains, one blend</div>
+    <div><span class="n">Chapter 6</span><span class="ttl">Ribbon</span>joints on a strip</div>
+    <div><span class="n">Chapter 7</span><span class="ttl">Spline spine</span>joints along a curve</div>
+  </div>
+  <p class="cap">The benches are drawn flat (2D) so they stay readable. Maya works the same way in 3D, with one more arrow (Z).</p>
+</header>
+
+<!-- ============================================================ CHAPTER 1 -->
+<section class="chapter" id="ch1">
+  <div class="chapter-tag">Chapter 1</div>
+  <h2>Foundations: what a matrix is, and the four things you do with one</h2>
+  <p class="lead">Your rig has 528 multMatrix, 163 decomposeMatrix, 144 composeMatrix and 55 blendMatrix nodes. They only ever do four things: stack, undo, unpack and blend. Once those four make sense, every setup is a combination of them.</p>
+
+  <div class="lesson" id="m-card">
+    <div>
+      <h3>1.1 A matrix is a card that says "where, and which way"</h3>
+      <div class="analogy">Think of a sticky note on an object that says: "I'm here, my front points that way, my side points this way, and I'm this big." That note is the matrix. One wire can carry the whole note from node to node.</div>
+      <p>A transform has translate, rotate and scale channels. A matrix packs all of them into one value. It doesn't store "rotate 30°". It stores the result: <b>where the object's own arrows point</b>, and where it sits.</p>
+      <p>In Maya each <b>row</b> of the matrix is one arrow:</p>
+      <ul>
+        <li><b style="color:var(--x)">row 1</b>: where the object's X arrow points, and how long it is (that length is the scale);</li>
+        <li><b style="color:var(--y)">row 2</b>: the same for its Y arrow (and in 3D, a third row for Z);</li>
+        <li><b>last row</b>: the position.</li>
+      </ul>
+      <p>Move the sliders. Rotate, and the X and Y rows trade numbers. Scale, and both arrows get longer. Translate, and only the last row changes.</p>
+    </div>
+    <div class="bench">
+      <svg id="b1" viewBox="0 0 480 330" role="img" aria-label="An object with its red X arrow and green Y arrow on a grid; the sliders move, turn and scale it."></svg>
+      <div class="controls">
+        <label>translate X <span class="v" id="b1tx-v"></span><input type="range" id="b1tx" min="-3" max="3" step="0.1" value="1"></label>
+        <label>translate Y <span class="v" id="b1ty-v"></span><input type="range" id="b1ty" min="-2" max="2" step="0.1" value="0.5"></label>
+        <label>rotate <span class="v" id="b1r-v"></span><input type="range" id="b1r" min="-180" max="180" step="1" value="30"></label>
+        <label>scale <span class="v" id="b1s-v"></span><input type="range" id="b1s" min="0.5" max="2" step="0.05" value="1"></label>
+      </div>
+      <div class="cards" id="b1card"></div>
+      <p class="cap">The card shows the matrix the way Maya stores it: one row per arrow, then the position. In 3D it is 4×4, the same idea with a Z row.</p>
+    </div>
+  </div>
+
+  <div class="lesson" id="m-stack">
+    <div>
+      <h3>1.2 Stacking cards: how a child finds its place</h3>
+      <div class="analogy">Directions to a friend's seat: "go to the cinema (parent), then third row, second seat (child)". The child's card only makes sense when read from where the parent is. If the cinema moves, the seat moves with it.</div>
+      <p>A child's channels give its <b>local</b> card, measured from its parent. To find where it really is (its <b>world</b> card), Maya stacks the cards:</p>
+      <p class="key"><b>child world = child local × parent world</b><br>Read it left to right: "take the child's own offset, then carry it by the parent."</p>
+      <p>That is all a <code>multMatrix</code> node does: it stacks the cards plugged into it, in order, <code>i[0]</code> first. It is the same stacking a hierarchy does for you every time you parent something. multMatrix lets you do it with wires, between any objects.</p>
+      <p><b>Order matters.</b> Press "swap the order" to see the violet ghost: stacking parent-then-child puts the child somewhere else.</p>
+    </div>
+    <div class="bench">
+      <svg id="b2" viewBox="0 0 480 330" role="img" aria-label="A teal parent and an orange-outlined child; the child follows the parent. A violet ghost shows the result with the order swapped."></svg>
+      <div class="controls">
+        <label>parent rotate <span class="v" id="b2pr-v"></span><input type="range" id="b2pr" min="-180" max="180" step="1" value="20"></label>
+        <label>parent translate X <span class="v" id="b2px-v"></span><input type="range" id="b2px" min="-2" max="2" step="0.1" value="-1"></label>
+        <label>child local distance <span class="v" id="b2cx-v"></span><input type="range" id="b2cx" min="0" max="3" step="0.1" value="2"></label>
+        <label>child local rotate <span class="v" id="b2cr-v"></span><input type="range" id="b2cr" min="-180" max="180" step="1" value="40"></label>
+      </div>
+      <div class="btns"><button id="b2swap" aria-pressed="false">Swap the order</button></div>
+      <div class="cards" id="b2card"></div>
+    </div>
+  </div>
+
+  <div class="lesson" id="m-undo">
+    <div>
+      <h3>1.3 Undoing a card: the inverse</h3>
+      <div class="analogy">If "parent" means "go to the cinema", its inverse means "come back home from the cinema". Stack a card with its inverse and you are back where you started: nothing moved.</div>
+      <p>Every transform in Maya offers its card both ways: <code>worldMatrix</code> and <code>worldInverseMatrix</code>. The inverse answers a very common question: <b>"I know where something is in the world. Where is that, seen from this parent?"</b></p>
+      <p class="key"><b>local = world × parent world inverse</b><br>"Take the place in the world, then step back out of the parent."</p>
+      <p>Your rig uses this formula on every joint. <code>Blue1_drive_MM</code> stacks <code>C_Blue1_OUT.worldMatrix</code> with <code>Head.worldInverseMatrix</code>: "where the output is, seen from the joint's parent". That becomes Blue1's channels, so the joint lands exactly on the output, whatever the head does.</p>
+      <p>Turn the parent on the bench: the joint stays on its target, because its local card is recomputed. Press "freeze the local card" to see what happens without the inverse: the joint gets dragged by its parent.</p>
+    </div>
+    <div class="bench">
+      <svg id="b3" viewBox="0 0 480 330" role="img" aria-label="A target cross, a teal parent and a child joint that stays on the target while the parent turns; frozen, the child drifts away (violet)."></svg>
+      <div class="controls">
+        <label>parent (Head) rotate <span class="v" id="b3pr-v"></span><input type="range" id="b3pr" min="-180" max="180" step="1" value="0"></label>
+        <label>parent translate Y <span class="v" id="b3py-v"></span><input type="range" id="b3py" min="-1.5" max="1.5" step="0.1" value="0"></label>
+      </div>
+      <div class="btns"><button id="b3freeze" aria-pressed="false">Freeze the local card</button></div>
+      <div class="cards" id="b3card"></div>
+    </div>
+  </div>
+
+  <div class="lesson" id="m-pack">
+    <div>
+      <h3>1.4 Packing and unpacking: compose and decompose</h3>
+      <div class="analogy">A matrix is a sealed envelope that travels well through wires. But a transform's channels (translate, rotate, scale) can't read an envelope. Something has to open it, and something has to seal one.</div>
+      <p><code>composeMatrix</code> <b>packs</b>: plug in a translate, a rotate and a scale, get one card out. Your rig uses it for fixed rest places (<code>C_Blue1FK_ZRO_rest_CM</code>) and to build small cards from sliders.</p>
+      <p><code>decomposeMatrix</code> <b>unpacks</b>: plug in a card, get translate, rotate and scale out, ready to connect to channels. <code>Blue1_drive_DM</code> unpacks the "where the output is, seen from the head" card into Blue1's translate and scale.</p>
+      <p>Pack then unpack, and you get back what you put in. These two nodes don't change anything: they only change the format.</p>
+    </div>
+    <div class="bench">
+      <svg id="b4" viewBox="0 0 480 230" role="img" aria-label="Diagram: three channels go into composeMatrix and come out as one matrix wire; decomposeMatrix turns the wire back into three channels."></svg>
+      <p class="cap">One matrix wire carries what three channel wires carry. Rigs travel in matrices and only unpack at the very end, on the joint.</p>
+    </div>
+  </div>
+
+  <div class="lesson" id="m-blend">
+    <div>
+      <h3>1.5 Blending two cards: blendMatrix</h3>
+      <div class="analogy">Halfway between "here, facing north" and "there, facing east" is "halfway there, facing north-east". You walk the positions and you turn the directions.</div>
+      <p><code>blendMatrix</code> gives a card part-way between two others, by a weight. 0 is the first card, 1 the second. Your rig uses it for IK/FK switches (<code>L_ArmLeaf1IkFk_BM</code>) and for the ribbon's in-between points (<code>L_ArmLeaf1RibbonMid_BM</code>).</p>
+      <p>The trick is that it blends the <b>meaning</b>, not the raw numbers: positions slide in a straight line, rotations turn smoothly, scales stay right.</p>
+      <p>Press "average the numbers instead" to see why that matters. Averaging the card's numbers directly makes the object <b>shrink</b> mid-way (the violet ghost). The arrows cut across instead of turning.</p>
+    </div>
+    <div class="bench">
+      <svg id="b5" viewBox="0 0 480 330" role="img" aria-label="Two cards A and B; the blended object moves between them and turns smoothly; the violet ghost of averaged numbers shrinks."></svg>
+      <div class="controls">
+        <label>weight <span class="v" id="b5w-v"></span><input type="range" id="b5w" min="0" max="1" step="0.01" value="0.5"></label>
+      </div>
+      <div class="btns"><button id="b5naive" aria-pressed="false">Average the numbers instead</button></div>
+      <div class="cards" id="b5card"></div>
+    </div>
+  </div>
+
+  <div class="lesson" id="m-opm">
+    <div>
+      <h3>1.6 The hidden parent slot: offsetParentMatrix</h3>
+      <div class="analogy">Every transform has a secret extra parent: a slot you can plug any card into. The object behaves as if it were parented under that card, without changing the outliner.</div>
+      <p>Since Maya 2020 every transform has <code>offsetParentMatrix</code> (opm). Maya stacks it <b>between</b> the object's own channels and its real parent:</p>
+      <p class="key"><b>world = channels × offsetParentMatrix × parent world</b></p>
+      <p>That gives riggers two gifts:</p>
+      <ul>
+        <li><b>A rest place that isn't in the channels.</b> Put the rest card in the opm, and the channels can sit at 0 while the object sits exactly where it should. "Zero out the control" really means "back to rest".</li>
+        <li><b>A matrix wire that can place an object directly.</b> No constraint node needed: plug a multMatrix into the opm and the object follows.</li>
+      </ul>
+      <p>On the bench, move the channels, then press "zero the channels". The object returns to its rest place, not to the world centre. The violet ghost shows where it would go without the opm.</p>
+    </div>
+    <div class="bench">
+      <svg id="b6" viewBox="0 0 480 330" role="img" aria-label="A dashed rest card held by the offsetParentMatrix and a control moved by its channels; zeroing the channels returns it to the rest card, while the violet ghost without the opm goes to the world centre."></svg>
+      <div class="controls">
+        <label>channel translate X <span class="v" id="b6tx-v"></span><input type="range" id="b6tx" min="-1.5" max="1.5" step="0.1" value="0.8"></label>
+        <label>channel rotate <span class="v" id="b6r-v"></span><input type="range" id="b6r" min="-180" max="180" step="1" value="45"></label>
+      </div>
+      <div class="btns"><button id="b6zero">Zero the channels</button><button id="b6ghost" aria-pressed="false">Show "no opm"</button></div>
+      <div class="cards" id="b6card"></div>
+    </div>
+  </div>
+
+  <div id="m-ue">
+    <h3>1.7 The same ideas in Unreal</h3>
+    <p>Unreal's Control Rig doesn't pass matrices around. It passes <b>Transforms</b>: the same card, kept unpacked as translation, rotation (as a quaternion, an exact way to store a turn) and scale. The four ideas are identical, the node names differ:</p>
+    <div class="scroll">
+    <table class="t">
+      <thead><tr><th>Idea</th><th>Maya node</th><th>Unreal node</th><th>In plain words</th></tr></thead>
+      <tbody>
+        <tr><td>Read a card</td><td class="m">.worldMatrix / .matrix</td><td class="u">Get Transform (Global / Local)</td><td>where an object is, in the world or from its parent</td></tr>
+        <tr><td>Stack</td><td class="m">multMatrix</td><td class="u">Make Absolute (or Multiply)</td><td>carry a local card by a parent: local × parent = world</td></tr>
+        <tr><td>Undo</td><td class="m">.worldInverseMatrix</td><td class="u">Make Relative (or Inverse)</td><td>"where is this, seen from that?"</td></tr>
+        <tr><td>Pack / unpack</td><td class="m">composeMatrix / decomposeMatrix</td><td class="u">Make Transform / a split Transform pin</td><td>channels ↔ one card. In Unreal you can expand a Transform pin into its Translation, Rotation and Scale</td></tr>
+        <tr><td>Blend</td><td class="m">blendMatrix</td><td class="u">Interpolate</td><td>part-way between two cards</td></tr>
+        <tr><td>Hidden parent slot</td><td class="m">offsetParentMatrix</td><td class="u">a control's Offset Transform</td><td>a rest card under the animator's values</td></tr>
+        <tr><td>Write the result</td><td class="m">decompose → joint channels</td><td class="u">Set Transform (on a bone)</td><td>put the bone at the card</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="key ue">Same order rule in both: <b>local first, then parent</b>. Maya's <code>local × parent</code> and Unreal's <b>Make Absolute</b> (Local, Parent) stack the cards the same way round.</p>
+  </div>
+
+  <div class="quiz" id="q1" data-quiz>
+    <h3>Quiz 1</h3>
+    <div class="q" data-answer="1">
+      <p>A control's matrix has its last row at (0, 0, 0). What does that tell you?</p>
+      <div class="opts"><button>It isn't rotated</button><button>It sits at the origin</button><button>Its scale is zero</button></div>
+      <div class="fb" aria-live="polite" data-why="The last row is the position. Rotation lives in the arrow rows, and so does scale (their length)."></div>
+    </div>
+    <div class="q" data-answer="2">
+      <p>You plug <code>C_Blue1_OUT.worldMatrix</code> into <code>i[0]</code> and <code>Head.worldInverseMatrix</code> into <code>i[1]</code> of a multMatrix. What comes out?</p>
+      <div class="opts"><button>Where the head is, seen from the output</button><button>The head's world card</button><button>Where the output is, seen from the head</button></div>
+      <div class="fb" aria-live="polite" data-why="world × parent inverse = local: the output's place, measured from the head. Exactly what Blue1's channels need."></div>
+    </div>
+    <div class="q" data-answer="0">
+      <p>Why does Maya's blendMatrix not just average the 16 numbers?</p>
+      <div class="opts"><button>The object would shrink part-way through a turn</button><button>It would be too slow</button><button>Averaging only works in Unreal</button></div>
+      <div class="fb" aria-live="polite" data-why="Averaging two arrows that point different ways gives a shorter arrow. blendMatrix turns the rotation instead, so the size stays right."></div>
+    </div>
+    <div class="q" data-answer="1">
+      <p>A control has its rest card in its offsetParentMatrix. The animator sets every channel to 0. Where is the control?</p>
+      <div class="opts"><button>At the world origin</button><button>At its rest place</button><button>At its parent's pivot</button></div>
+      <div class="fb" aria-live="polite" data-why="world = channels × opm × parent. Channels at 0 means 'no change', so what's left is the rest card on the parent."></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ CHAPTER 2 -->
+<section class="chapter" id="ch2">
+  <div class="chapter-tag">Chapter 2</div>
+  <h2>The control stack: ZRO, OFF and CTL</h2>
+  <p class="lead">Every animator control in Murakami sits on the same little tower of groups. This chapter takes one apart: the first petal, <code>C_Blue1</code>.</p>
+
+  <div class="lesson" id="s-what">
+    <div>
+      <h3>2.1 Four layers, one job each</h3>
+      <div class="analogy">A camera on a tripod: the floor mark says where the tripod stands (rest place), the tripod head can be tilted by a technician (a spare layer), and the camera operator only ever touches the camera (the animator's layer).</div>
+      <p>In the outliner, <code>C_Blue1FK_CTL</code> sits under three groups:</p>
+      <ol>
+        <li><code>C_Blue1Root_GRP</code>: <b>follows something</b>. Its opm is fed by the space switch (chapter 4), so the whole petal follows the head, the chest, the root…</li>
+        <li><code>C_Blue1FK_ZRO</code> ("zero"): <b>holds the rest place</b>, in its opm. Its channels stay at 0.</li>
+        <li><code>C_Blue1FK_OFF</code> ("offset"): <b>a spare layer</b>, empty in Murakami. Other tools can move the control from here without touching the animator's keys.</li>
+        <li><code>C_Blue1FK_CTL</code>: <b>the animator's layer</b>. Its channels are the keys.</li>
+      </ol>
+      <p>Because each layer has one job, the animator's values always mean "change from rest", and "reset the control" is just "set everything to 0".</p>
+    </div>
+    <div class="bench">
+      <svg id="b7" viewBox="0 0 480 300" role="img" aria-label="The four layers drawn as nested frames: Root_GRP follows the head, ZRO holds the rest, OFF is empty, CTL holds the animator's values."></svg>
+      <p class="cap">Read from the outside in: each layer is a card stacked on the one around it (chapter 1.2).</p>
+    </div>
+  </div>
+
+  <div class="lesson" id="s-zro">
+    <div>
+      <h3>2.2 ZRO holds the rest, in its hidden parent slot</h3>
+      <p>Here is the whole network that places <code>C_Blue1FK_ZRO</code>. It is just one node:</p>
+      <div class="side maya">
+        <h4>Maya</h4>
+        <ol class="flow">
+          <li><span class="nn">C_Blue1FK_ZRO_rest_CM</span><span class="nt">composeMatrix</span><span class="nd">Packs the rest translate and rotate, typed in once when the rig was built, into a card.</span></li>
+          <li><span class="nn">C_Blue1FK_ZRO.offsetParentMatrix</span><span class="nt">transform, hidden parent slot</span><span class="nd">Places the group at rest under <code>C_Blue1Root_GRP</code>. Its own channels stay 0.</span></li>
+        </ol>
+      </div>
+      <p>Older rigs did this by typing the rest values into the ZRO's translate and rotate. Same place, but the values sat in the channels, where anyone could change them by accident. The opm keeps them out of the way.</p>
+    </div>
+    <div>
+      <p class="key"><b>What you would see in Maya:</b> select <code>C_Blue1FK_ZRO</code>. Translate, rotate and scale are 0, 0, 1, yet the group isn't at the origin. Look in the Attribute Editor under <b>Transform Attributes → Offset Parent Matrix</b>: the rest card is there, connected from <code>C_Blue1FK_ZRO_rest_CM</code>.</p>
+      <p class="key ue"><b>In Unreal:</b> the same rest card becomes the control's <b>Offset Transform</b>. Kotsudo writes it when it builds the control. The animator's values sit on top of it, so 0 means rest there too. No node in the graph is needed for this part.</p>
+    </div>
+  </div>
+
+  <div class="lesson" id="s-length">
+    <div>
+      <h3>2.3 The length slider: one control stretches the next</h3>
+      <div class="analogy">A telescopic pole: pulling it out doesn't bend anything, it just pushes the next section further along the same line.</div>
+      <p><code>C_Blue1FK_CTL</code> has a custom <code>length</code> slider. It moves the <b>next</b> petal segment, <code>C_Blue2FK_ZRO</code>, further along the petal. The network adds one node in front of the rest card:</p>
+      <div class="side maya">
+        <h4>Maya</h4>
+        <ol class="flow">
+          <li><span class="nn">C_Blue1FK_CTL.length</span><span class="nt">custom attribute (1 = normal)</span><span class="nd">The animator's slider.</span></li>
+          <li><span class="nn">C_Blue2FK_ZRO_length_MD</span><span class="nt">multiplyDivide</span><span class="nd">rest distance × length. At 1 nothing changes; at 1.5 the next segment sits 50% further out.</span></li>
+          <li><span class="nn">C_Blue2FK_ZRO_rest_CM</span><span class="nt">composeMatrix</span><span class="nd">Packs that stretched distance, plus the rest rotation, into the rest card.</span></li>
+          <li><span class="nn">C_Blue2FK_ZRO.offsetParentMatrix</span><span class="nt">hidden parent slot</span><span class="nd">Places segment 2 under <code>C_Blue1FK_CTL</code>, at the stretched distance.</span></li>
+        </ol>
+      </div>
+      <p>Because <code>C_Blue2FK_ZRO</code> is a real child of <code>C_Blue1FK_CTL</code>, turning segment 1 carries segment 2. That is the FK chain, chapter 3.</p>
+    </div>
+    <div class="bench">
+      <svg id="b8" viewBox="0 0 480 400" role="img" aria-label="A two-segment petal on the head: segment 1 turns, the length slider pushes segment 2's zero group along segment 1."></svg>
+      <div class="controls">
+        <label>head rotate (Root_GRP follows) <span class="v" id="b8h-v"></span><input type="range" id="b8h" min="-45" max="45" step="1" value="0"></label>
+        <label>C_Blue1FK_CTL rotate <span class="v" id="b8r1-v"></span><input type="range" id="b8r1" min="-60" max="90" step="1" value="15"></label>
+        <label>C_Blue1FK_CTL length <span class="v" id="b8l-v"></span><input type="range" id="b8l" min="0.5" max="1.6" step="0.05" value="1"></label>
+        <label>C_Blue2FK_CTL rotate <span class="v" id="b8r2-v"></span><input type="range" id="b8r2" min="-90" max="90" step="1" value="-20"></label>
+      </div>
+      <p class="cap">Dashed: the ZRO rest places. Solid: the controls. The table shows what each layer holds: translate stays 0 everywhere; only the animator's rotations and the length change anything.</p>
+      <div class="scroll"><table class="t" id="b8tab" aria-label="Channels of each layer"></table></div>
+    </div>
+  </div>
+
+  <div id="s-ue">
+    <h3>2.4 The same stack in Unreal, side by side</h3>
+    <p>Unreal has no groups in the same sense. Its rig hierarchy has <b>controls</b> (what animators grab), <b>nulls</b> (empty helpers, like groups) and <b>bones</b>. Here is how Kotsudo maps each layer:</p>
+    <div class="scroll">
+    <table class="t">
+      <thead><tr><th>Layer</th><th>Maya</th><th>Unreal (as Kotsudo builds it)</th></tr></thead>
+      <tbody>
+        <tr><td>follows something</td><td class="m">C_Blue1Root_GRP (opm from the space switch)</td><td class="u">a space null, placed by a Parent Constraint (chapter 4)</td></tr>
+        <tr><td>rest place</td><td class="m">ZRO.offsetParentMatrix ← composeMatrix</td><td class="u">the control's Offset Transform</td></tr>
+        <tr><td>spare layer</td><td class="m">OFF (empty)</td><td class="u">nothing: an empty layer changes nothing, so it is skipped</td></tr>
+        <tr><td>animator's layer</td><td class="m">CTL channels</td><td class="u">the control's own values, with <code>length</code> as an animation channel</td></tr>
+        <tr><td>length pushes the next ZRO</td><td class="m">multiplyDivide → composeMatrix → opm</td><td class="u">a null between the controls, moved by Kotsudo_DrivenTranslate</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>The length slider is the only part that needs graph nodes in Unreal. Side by side:</p>
+    <div class="pair">
+      <div class="side maya">
+        <h4>Maya: 2 nodes</h4>
+        <ol class="flow">
+          <li><span class="nn">C_Blue1FK_CTL.length</span><span class="nt">attribute</span><span class="nd">The slider.</span></li>
+          <li><span class="nn">…_length_MD</span><span class="nt">multiplyDivide</span><span class="nd">rest distance × length.</span></li>
+          <li><span class="nn">…_rest_CM</span><span class="nt">composeMatrix</span><span class="nd">Pack into a card.</span></li>
+          <li><span class="nn">C_Blue2FK_ZRO.offsetParentMatrix</span><span class="nt">slot</span><span class="nd">Place the group.</span></li>
+        </ol>
+      </div>
+      <div class="side ue">
+        <h4>Unreal: 2 nodes</h4>
+        <ol class="flow">
+          <li><span class="nn">Get Float Channel</span><span class="nt">C_Blue1FK_CTL · length</span><span class="nd">Reads the slider.</span></li>
+          <li><span class="nn">Kotsudo_DrivenTranslate</span><span class="nt">a call of the shared function</span><span class="nd">Its inputs: the slider, the rest distance on each axis, and which null to move. Inside, step 3 to 5 happen.</span></li>
+          <li><span class="nn">Multiply → Vector Scale → Vector Add</span><span class="nt">inside the function</span><span class="nd">The same "rest distance × length", per axis, turned into a position.</span></li>
+          <li><span class="nn">Make Transform → Make Absolute</span><span class="nt">inside the function</span><span class="nd">Pack into a card (composeMatrix), then stack a fixed card that lines Unreal's axes up with Maya's.</span></li>
+          <li><span class="nn">Set Transform (Local)</span><span class="nt">inside the function</span><span class="nd">Puts the null there, like plugging the opm.</span></li>
+        </ol>
+      </div>
+    </div>
+    <p class="key ue">Why the extra "fixed card" in Unreal? Maya and Unreal don't point their axes the same way (Maya's Y is up, Unreal's Z is up), and Unreal's bone may sit a hair differently from Maya's group. Kotsudo measures one fixed card at build time that cancels both. It is a constant: it never changes during animation.</p>
+  </div>
+
+  <div class="quiz" id="q2" data-quiz>
+    <h3>Quiz 2</h3>
+    <div class="q" data-answer="2">
+      <p>An animator wants to reset <code>C_Blue1FK_CTL</code> to rest. What should they do?</p>
+      <div class="opts"><button>Zero the ZRO's channels</button><button>Delete the OFF group</button><button>Set the CTL's channels to 0 (scale 1)</button></div>
+      <div class="fb" aria-live="polite" data-why="The rest lives in the ZRO's opm, so the CTL's channels at 0 mean 'no change from rest'."></div>
+    </div>
+    <div class="q" data-answer="0">
+      <p><code>length</code> goes from 1 to 2. What moves?</p>
+      <div class="opts"><button>Segment 2 slides twice as far out along segment 1</button><button>Segment 1 gets twice as big</button><button>The whole petal moves away from the head</button></div>
+      <div class="fb" aria-live="polite" data-why="length only feeds C_Blue2FK_ZRO's rest card: the next segment is pushed along, nothing is scaled."></div>
+    </div>
+    <div class="q" data-answer="1">
+      <p>What plays the role of the ZRO's offsetParentMatrix in Unreal?</p>
+      <div class="opts"><button>A Set Transform node on every frame</button><button>The control's Offset Transform</button><button>The bone's reference pose</button></div>
+      <div class="fb" aria-live="polite" data-why="Unreal controls have a built-in rest slot, the Offset Transform. Kotsudo writes Maya's rest card there once, at build time."></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <p>Next delivery: chapter 3, the FK chain: how outputs drive the joints (the <code>_drive_MM</code> pattern from 1.3, in full) and how Unreal does the same with one Set Transform per bone.</p>
+  <p>Source: <code>docs/course/kotsudo-rig-course.html</code> in the Kotsudo repository. Node names from <code>AutodeskMaya/Murakami_V11.ma</code>.</p>
+</footer>
+</main>
+</div>
+
+<script>
+{
+const NS = "http://www.w3.org/2000/svg";
+const $ = (id) => document.getElementById(id);
+const css = (v) => `var(${v})`;  /* SVG colours stay live CSS variables, so the theme switches them */
+const r2 = (v, d = 2) => { const n = Number(v.toFixed(d)); return (n === 0 ? 0 : n).toFixed(d); };
+
+/* ---- 2D cards, Maya's row convention: rows = X arrow, Y arrow, position ---- */
+const make = (tx, ty, deg, s = 1) => { const a = deg * Math.PI / 180; return { a: s * Math.cos(a), b: s * Math.sin(a), c: -s * Math.sin(a), d: s * Math.cos(a), tx, ty }; };
+const mul = (A, B) => ({ a: A.a * B.a + A.b * B.c, b: A.a * B.b + A.b * B.d, c: A.c * B.a + A.d * B.c, d: A.c * B.b + A.d * B.d,
+  tx: A.tx * B.a + A.ty * B.c + B.tx, ty: A.tx * B.b + A.ty * B.d + B.ty });
+const inv = (M) => { const det = M.a * M.d - M.b * M.c, ia = M.d / det, ib = -M.b / det, ic = -M.c / det, id = M.a / det;
+  return { a: ia, b: ib, c: ic, d: id, tx: -(M.tx * ia + M.ty * ic), ty: -(M.tx * ib + M.ty * id) }; };
+const pt = (M, x, y) => [x * M.a + y * M.c + M.tx, x * M.b + y * M.d + M.ty];
+const ang = (M) => Math.atan2(M.b, M.a) * 180 / Math.PI;
+const scl = (M) => Math.hypot(M.a, M.b);
+
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) { if (k === "fill" || k === "stroke") e.style.setProperty(k, attrs[k]); else e.setAttribute(k, attrs[k]); } if (parent) parent.appendChild(e); return e; }
+
+/* a bench: world units to screen, y up */
+function view(svg, ox, oy, k) {
+  const S = (x, y) => [ox + x * k, oy - y * k];
+  const api = {
+    clear() { svg.textContent = ""; },
+    grid() {
+      const g = el("g", { stroke: css("--line"), "stroke-width": 1 }, svg);
+      const vb = svg.viewBox.baseVal;
+      for (let x = ox % k; x < vb.width; x += k) el("line", { x1: x, y1: 0, x2: x, y2: vb.height }, g);
+      for (let y = oy % k; y < vb.height; y += k) el("line", { x1: 0, y1: y, x2: vb.width, y2: y }, g);
+      el("circle", { cx: ox, cy: oy, r: 3, fill: css("--muted") }, svg);
+    },
+    arrow(x1, y1, x2, y2, color, w = 2.5, dash) {
+      const [a, b] = S(x1, y1), [c, d] = S(x2, y2);
+      const g = el("g", {}, svg);
+      el("line", { x1: a, y1: b, x2: c, y2: d, stroke: color, "stroke-width": w, "stroke-dasharray": dash || "none", "stroke-linecap": "round" }, g);
+      const t = Math.atan2(d - b, c - a), h = 8;
+      el("path", { d: `M${c},${d} L${c - h * Math.cos(t - 0.45)},${d - h * Math.sin(t - 0.45)} L${c - h * Math.cos(t + 0.45)},${d - h * Math.sin(t + 0.45)}Z`, fill: color }, g);
+      return g;
+    },
+    /* an object = its X and Y arrows + a small body */
+    obj(M, opt = {}) {
+      const len = opt.len || 1, body = opt.body;
+      const [x0, y0] = pt(M, 0, 0), [xx, xy] = pt(M, len, 0), [yx, yy] = pt(M, 0, len);
+      const dash = opt.dash;
+      if (body) {
+        const corners = [[-0.32, -0.32], [0.32, -0.32], [0.32, 0.32], [-0.32, 0.32]].map(([u, v]) => S(...pt(M, u, v)));
+        el("path", { d: "M" + corners.map((p) => p.join(",")).join(" L") + "Z", fill: body.fill || "none", stroke: body.stroke, "stroke-width": body.w || 2, "stroke-dasharray": dash || "none", opacity: opt.opacity || 1 }, svg);
+      }
+      const xc = opt.mono || css("--x"), yc = opt.mono || css("--y");
+      this.arrow(x0, y0, xx, xy, xc, opt.w || 2.5, dash);
+      this.arrow(x0, y0, yx, yy, yc, opt.w || 2.5, dash);
+      if (opt.label) { const [lx, ly] = S(x0, y0); el("text", { x: lx + (opt.lx || 8), y: ly + (opt.ly || 18), class: "lbl", fill: opt.lc || css("--ink") }, svg).textContent = opt.label; }
+    },
+    line(x1, y1, x2, y2, color, w = 2, dash) { const [a, b] = S(x1, y1), [c, d] = S(x2, y2); return el("line", { x1: a, y1: b, x2: c, y2: d, stroke: color, "stroke-width": w, "stroke-dasharray": dash || "none", "stroke-linecap": "round" }, svg); },
+    dot(x, y, color, r = 5) { const [a, b] = S(x, y); return el("circle", { cx: a, cy: b, r, fill: color }, svg); },
+    text(x, y, s, cls = "lbl", color) { const [a, b] = S(x, y); const t = el("text", { x: a, y: b, class: cls }, svg); if (color) t.setAttribute("fill", color); t.textContent = s; return t; },
+    S,
+  };
+  return api;
+}
+
+/* a matrix card in HTML */
+function card(title, M, note) {
+  return `<div class="card"><div class="t">${title}</div><table>
+  <tr class="rx"><td class="lbl">X arrow</td><td>${r2(M.a)}</td><td>${r2(M.b)}</td></tr>
+  <tr class="ry"><td class="lbl">Y arrow</td><td>${r2(M.c)}</td><td>${r2(M.d)}</td></tr>
+  <tr class="rp"><td class="lbl">position</td><td>${r2(M.tx)}</td><td>${r2(M.ty)}</td></tr></table>${note ? `<div class="t" style="margin-top:2px">${note}</div>` : ""}</div>`;
+}
+const op = (s) => `<span class="op" aria-hidden="true">${s}</span>`;
+function bindRange(id, fmt, draw) { const i = $(id), v = $(id + "-v"); const up = () => { v.textContent = fmt(+i.value); draw(); }; i.addEventListener("input", up); return { get: () => +i.value, set: (x) => { i.value = x; v.textContent = fmt(+i.value); }, init: () => { v.textContent = fmt(+i.value); } }; }
+const deg = (v) => `${v}°`, num = (v) => r2(v, 2);
+
+/* ---- 1.1 read a card ---- */
+{
+  const svg = $("b1"), V = view(svg, 200, 190, 55);
+  const tx = bindRange("b1tx", num, draw), ty = bindRange("b1ty", num, draw), r = bindRange("b1r", deg, draw), s = bindRange("b1s", num, draw);
+  function draw() {
+    V.clear(); V.grid();
+    const M = make(tx.get(), ty.get(), r.get(), s.get());
+    V.obj(M, { body: { stroke: css("--maya"), fill: css("--maya-soft") }, label: "object" });
+    V.text(0.12, -0.32, "world centre", "sm");
+    $("b1card").innerHTML = card("the object's matrix", M);
+  }
+  [tx, ty, r, s].forEach((x) => x.init()); draw();
+}
+
+/* ---- 1.2 stacking ---- */
+{
+  const svg = $("b2"), V = view(svg, 230, 170, 50);
+  const pr = bindRange("b2pr", deg, draw), px = bindRange("b2px", num, draw), cx = bindRange("b2cx", num, draw), cr = bindRange("b2cr", deg, draw);
+  const btn = $("b2swap");
+  btn.addEventListener("click", () => { btn.setAttribute("aria-pressed", btn.getAttribute("aria-pressed") === "true" ? "false" : "true"); draw(); });
+  function draw() {
+    V.clear(); V.grid();
+    const P = make(px.get(), 0, pr.get()), L = make(cx.get(), 0, cr.get()), W = mul(L, P);
+    const swapped = btn.getAttribute("aria-pressed") === "true";
+    if (swapped) { const G = mul(P, L); V.obj(G, { body: { stroke: css("--wrong") }, mono: css("--wrong"), dash: "5 4", label: "parent × child (wrong)", lc: css("--wrong") }); }
+    V.line(P.tx, P.ty, W.tx, W.ty, css("--muted"), 1.5, "3 4");
+    V.obj(P, { body: { stroke: css("--maya"), fill: css("--maya-soft") }, label: "parent", ly: -10 });
+    V.obj(W, { body: { stroke: css("--ink") }, label: "child" });
+    $("b2card").innerHTML = card("child local", L) + op("×") + card("parent world", P) + op("=") + card("child world", W);
+  }
+  [pr, px, cx, cr].forEach((x) => x.init()); draw();
+}
+
+/* ---- 1.3 inverse ---- */
+{
+  const svg = $("b3"), V = view(svg, 170, 170, 50);
+  const pr = bindRange("b3pr", deg, draw), py = bindRange("b3py", num, draw);
+  const btn = $("b3freeze");
+  const OUT = make(2.4, 1.2, 50);
+  const P0 = make(0, 0, 0), frozen = mul(OUT, inv(P0));
+  btn.addEventListener("click", () => { btn.setAttribute("aria-pressed", btn.getAttribute("aria-pressed") === "true" ? "false" : "true"); draw(); });
+  function draw() {
+    V.clear(); V.grid();
+    const P = make(0, py.get(), pr.get());
+    const local = mul(OUT, inv(P)), J = mul(local, P);
+    const isFrozen = btn.getAttribute("aria-pressed") === "true";
+    const [ox, oy] = [OUT.tx, OUT.ty];
+    V.line(ox - 0.35, oy, ox + 0.35, oy, css("--maya"), 2); V.line(ox, oy - 0.35, ox, oy + 0.35, css("--maya"), 2);
+    V.text(ox + 0.25, oy - 0.75, "C_Blue1_OUT (target)", "sm");
+    V.obj(P, { body: { stroke: css("--maya"), fill: css("--maya-soft") }, label: "Head (parent)", ly: 24 });
+    if (isFrozen) {
+      const D = mul(frozen, P);
+      V.line(P.tx, P.ty, D.tx, D.ty, css("--wrong"), 1.5, "3 4");
+      V.obj(D, { body: { stroke: css("--wrong") }, mono: css("--wrong"), dash: "5 4", label: "Blue1, local frozen", lc: css("--wrong") });
+      $("b3card").innerHTML = card("frozen local", frozen) + op("×") + card("Head world", P) + op("=") + card("Blue1 drifts", D);
+    } else {
+      V.obj(J, { body: { stroke: css("--ink") }, label: "Blue1 joint", ly: -12 });
+      $("b3card").innerHTML = card("OUT world", OUT) + op("×") + card("Head world inverse", inv(P)) + op("=") + card("Blue1 local", local, "→ joint channels");
+    }
+  }
+  [pr, py].forEach((x) => x.init()); draw();
+}
+
+/* ---- 1.4 compose / decompose (static diagram) ---- */
+{
+  const svg = $("b4");
+  const ink = css("--ink"), maya = css("--maya"), soft = css("--maya-soft"), muted = css("--muted");
+  const box = (x, y, w, h, t, s) => { el("rect", { x, y, width: w, height: h, rx: 8, fill: soft, stroke: maya, "stroke-width": 1.5 }, svg);
+    el("text", { x: x + w / 2, y: y + h / 2 - (s ? 3 : -5), "text-anchor": "middle", class: "lbl", "font-weight": 700 }, svg).textContent = t;
+    if (s) el("text", { x: x + w / 2, y: y + h / 2 + 14, "text-anchor": "middle", class: "sm" }, svg).textContent = s; };
+  const wire = (x1, y1, x2, y2, w) => el("path", { d: `M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}`, fill: "none", stroke: maya, "stroke-width": w }, svg);
+  ["translate", "rotate", "scale"].forEach((n, i) => { el("text", { x: 8, y: 66 + i * 46, class: "lbl" }, svg).textContent = n; wire(78, 62 + i * 46, 122, 108, 1.5);
+    el("text", { x: 472, y: 66 + i * 46, class: "lbl", "text-anchor": "end" }, svg).textContent = n; wire(358, 108, 402, 62 + i * 46, 1.5); });
+  box(122, 78, 100, 60, "compose", "Matrix");
+  wire(222, 108, 258, 108, 5);
+  el("text", { x: 240, y: 96, "text-anchor": "middle", class: "sm" }, svg).textContent = "one wire";
+  box(258, 78, 100, 60, "decompose", "Matrix");
+  el("text", { x: 240, y: 210, "text-anchor": "middle", class: "sm" }, svg).textContent = "pack → travel → unpack: nothing changes but the format";
+}
+
+/* ---- 1.5 blend ---- */
+{
+  const svg = $("b5"), V = view(svg, 70, 230, 55);
+  const w = bindRange("b5w", (v) => r2(v, 2), draw);
+  const btn = $("b5naive");
+  btn.addEventListener("click", () => { btn.setAttribute("aria-pressed", btn.getAttribute("aria-pressed") === "true" ? "false" : "true"); draw(); });
+  const A = make(0.6, 0, 0), B = make(5.6, 2.4, 150);
+  function blend(t) { const da = ((150 - 0 + 540) % 360) - 180; return make(A.tx + (B.tx - A.tx) * t, A.ty + (B.ty - A.ty) * t, 0 + da * t); }
+  function naive(t) { const k = (p, q) => p + (q - p) * t; return { a: k(A.a, B.a), b: k(A.b, B.b), c: k(A.c, B.c), d: k(A.d, B.d), tx: k(A.tx, B.tx), ty: k(A.ty, B.ty) }; }
+  function draw() {
+    V.clear(); V.grid();
+    const t = w.get();
+    V.line(A.tx, A.ty, B.tx, B.ty, css("--muted"), 1.5, "3 4");
+    V.obj(A, { body: { stroke: css("--maya") }, label: "A (weight 0)", ly: 24, opacity: 0.8 });
+    V.obj(B, { body: { stroke: css("--maya") }, label: "B (weight 1)", lx: -40, ly: -14, opacity: 0.8 });
+    const R = blend(t);
+    let html = card("blendMatrix result", R, `size ${r2(scl(R))}`);
+    if (btn.getAttribute("aria-pressed") === "true") {
+      const N = naive(t);
+      V.obj(N, { body: { stroke: css("--wrong") }, mono: css("--wrong"), dash: "5 4" });
+      html += card("numbers averaged", N, `size ${r2(scl(N))}  ← shrinks`);
+    }
+    V.obj(R, { body: { stroke: css("--ink"), fill: css("--maya-soft") } });
+    $("b5card").innerHTML = html;
+  }
+  w.init(); draw();
+}
+
+/* ---- 1.6 offsetParentMatrix ---- */
+{
+  const svg = $("b6"), V = view(svg, 120, 220, 55);
+  const tx = bindRange("b6tx", num, draw), r = bindRange("b6r", deg, draw);
+  const ghost = $("b6ghost");
+  ghost.addEventListener("click", () => { ghost.setAttribute("aria-pressed", ghost.getAttribute("aria-pressed") === "true" ? "false" : "true"); draw(); });
+  $("b6zero").addEventListener("click", () => { tx.set(0); r.set(0); draw(); });
+  const OPM = make(3, 1.4, 35);
+  function draw() {
+    V.clear(); V.grid();
+    const C = make(tx.get(), 0, r.get());
+    V.obj(OPM, { body: { stroke: css("--maya") }, dash: "4 4", mono: css("--maya"), label: "rest card (opm)", ly: 30, len: 0.8 });
+    if (ghost.getAttribute("aria-pressed") === "true") V.obj(C, { body: { stroke: css("--wrong") }, mono: css("--wrong"), dash: "5 4", label: "no opm", lc: css("--wrong") });
+    const W = mul(C, OPM);
+    V.obj(W, { body: { stroke: css("--ink"), fill: css("--maya-soft") }, label: "control", ly: -12 });
+    V.text(-1.9, -0.6, "world centre", "sm");
+    $("b6card").innerHTML = card("channels", C) + op("×") + card("offsetParentMatrix", OPM) + op("=") + card("world", W);
+  }
+  [tx, r].forEach((x) => x.init()); draw();
+}
+
+/* ---- 2.1 four layers (static) ---- */
+{
+  const svg = $("b7"), ink = css("--ink"), muted = css("--muted");
+  const layers = [
+    ["C_Blue1Root_GRP", "follows the head (space switch)", css("--maya")],
+    ["C_Blue1FK_ZRO", "holds the rest (opm), channels 0", css("--maya")],
+    ["C_Blue1FK_OFF", "spare layer, empty", muted],
+    ["C_Blue1FK_CTL", "the animator's keys", ink],
+  ];
+  layers.forEach(([n, d, c], i) => {
+    const x = 6 + i * 26, y = 4 + i * 52;
+    el("rect", { x, y, width: 480 - 2 * x, height: 292 - i * 60, rx: 12, fill: i === 3 ? css("--maya-soft") : "none", stroke: c, "stroke-width": i === 2 ? 1.5 : 2, "stroke-dasharray": i === 2 ? "5 4" : "none" }, svg);
+    el("text", { x: x + 12, y: y + 22, class: "lbl", "font-weight": 700 }, svg).textContent = n;
+    el("text", { x: x + 12, y: y + 40, class: "sm" }, svg).textContent = d;
+  });
+  el("text", { x: 96, y: 222, class: "sm" }, svg).textContent = "e.g. rotate 15 · length 1";
+}
+
+/* ---- 2.3 petal with length ---- */
+{
+  const svg = $("b8"), V = view(svg, 170, 250, 34);
+  const h = bindRange("b8h", deg, draw), r1 = bindRange("b8r1", deg, draw), L = bindRange("b8l", num, draw), r2b = bindRange("b8r2", deg, draw);
+  const HEAD = (a) => make(0, 0, a);
+  const ZRO1 = make(1.0, 0.6, 50), REST2 = 2.0, ZRO2rot = -15;
+  function draw() {
+    V.clear(); V.grid();
+    const H = HEAD(h.get());
+    const z1 = mul(ZRO1, H), c1 = mul(make(0, 0, r1.get()), z1);
+    const z2opm = make(REST2 * L.get(), 0, ZRO2rot), z2 = mul(z2opm, c1), c2 = mul(make(0, 0, r2b.get()), z2);
+    const tip = pt(c2, 1.8, 0);
+    /* head */
+    const hc = [[-1.2, -0.9], [1.2, -0.9], [1.2, 0.4], [-1.2, 0.4]].map(([u, v]) => V.S(...pt(H, u, v)));
+    el("path", { d: "M" + hc.map((p) => p.join(",")).join(" L") + "Z", fill: css("--sunk"), stroke: css("--muted"), "stroke-width": 1.5 }, svg);
+    V.text(-0.9, -0.55, "Head", "sm");
+    /* petal segments */
+    V.line(c1.tx, c1.ty, z2.tx, z2.ty, css("--maya"), 7); V.line(c2.tx, c2.ty, tip[0], tip[1], css("--maya"), 7);
+    V.obj(z1, { body: { stroke: css("--maya") }, dash: "4 4", mono: css("--maya"), len: 0.6 });
+    V.obj(c1, { body: { stroke: css("--ink"), fill: css("--maya-soft") }, len: 0.8, label: "CTL 1", lx: -54, ly: -10 });
+    V.obj(z2, { body: { stroke: css("--maya") }, dash: "4 4", mono: css("--maya"), len: 0.6 });
+    V.obj(c2, { body: { stroke: css("--ink"), fill: css("--maya-soft") }, len: 0.8, label: "CTL 2", ly: 28 });
+    const row = (n, rr, l) => `<tr><td class="m">${n}</td><td>${rr}</td><td>${l}</td></tr>`;
+    $("b8tab").innerHTML = `<thead><tr><th>layer</th><th>rotate channel</th><th>rest card in the opm</th></tr></thead><tbody>
+      ${row("C_Blue1FK_ZRO", "0", "fixed")}
+      ${row("C_Blue1FK_CTL", r1.get() + "°", "none")}
+      ${row("C_Blue2FK_ZRO", "0", `distance ${r2(REST2)} × ${r2(L.get(), 2)} = ${r2(REST2 * L.get())}`)}
+      ${row("C_Blue2FK_CTL", r2b.get() + "°", "none")}</tbody>`;
+  }
+  [h, r1, L, r2b].forEach((x) => x.init()); draw();
+}
+
+/* ---- quizzes ---- */
+document.querySelectorAll(".q").forEach((q) => {
+  const right = +q.dataset.answer, fb = q.querySelector(".fb");
+  q.querySelectorAll(".opts button").forEach((b, i) => b.addEventListener("click", () => {
+    q.querySelectorAll(".opts button").forEach((x) => x.classList.remove("right", "wrongpick"));
+    if (i === right) { b.classList.add("right"); fb.textContent = "Yes. " + fb.dataset.why; }
+    else { b.classList.add("wrongpick"); fb.textContent = "Not quite. " + fb.dataset.why + " Try again."; }
+  }));
+});
+
+}
+</script>
+</body>
+</html>
