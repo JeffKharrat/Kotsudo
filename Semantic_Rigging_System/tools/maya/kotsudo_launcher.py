@@ -21,8 +21,28 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
 # Dependencies before the modules that import them.
-MODULES = ("export_rig_manifest", "setup_reader", "export_test_poses", "export_animation", "rig_source",
-           "test_animations", "rig_tagger_tool", "tagger_window")
+# Modules the window uses; rig_tagger_tool and tagger_window come last.
+DEPENDENCIES = ("shape_tube", "export_rig_manifest", "setup_reader", "export_test_poses", "export_animation",
+                "rig_source", "test_animations")
+MODULES = DEPENDENCIES + ("rig_tagger_tool", "tagger_window")
+
+
+def reload_dependencies():
+    """Reload the modules rig_tagger_tool and tagger_window import.
+
+    Called when the window opens, so ANY shelf button -- even an old one that
+    only reloads rig_tagger_tool -- exports with the code on disk.
+    """
+    for path in (HERE, REPO):
+        if path not in sys.path:
+            sys.path.insert(0, path)
+    importlib.invalidate_caches()
+    for name in [m for m in sys.modules if m == "rig_builder" or m.startswith("rig_builder.")]:
+        del sys.modules[name]
+    for name in DEPENDENCIES:
+        module = sys.modules.get(name)
+        if module:
+            importlib.reload(module)
 
 
 def reload_all():

@@ -530,8 +530,23 @@ def validate_module(module_def, graph_analysis=None):
 # ---------------------------------------------------------------------------
 
 def show_rig_tagger_tool(dock=True):
-    """Open the Kotsudo window (tagger_window.py); returns it."""
+    """Open the Kotsudo window (tagger_window.py); returns it.
+
+    Maya keeps imported modules for the whole session, and a shelf button that
+    reloads only this module would leave the exporter and the window on the
+    code Maya started with. So the window always opens on the code on disk:
+    the dependencies, this module's own names, then the window.
+    """
+    import importlib
+    import sys
+    import kotsudo_launcher
+    importlib.reload(kotsudo_launcher)
+    kotsudo_launcher.reload_dependencies()
+    this = sys.modules[__name__]
+    this.erm = sys.modules["export_rig_manifest"]
+    this.setup_reader = sys.modules["setup_reader"]
     import tagger_window
+    importlib.reload(tagger_window)
     return tagger_window.show(dock=dock)
 
 
