@@ -2157,20 +2157,107 @@ def _query_transform_snapshot(node, role, module_name, driven_bone, anchor_bone,
 
 
 def _bone_driver_controllers(joint):
-    """Return curve controls directly targeting a joint through constraints."""
+    """Return curve controls directly targeting a joint through constraints.
+
+    A target that is one of the joint's own ancestors is its parent space,
+    not a control (Advanced Skeleton orient-constrains FKXTail0_M to
+    FKTail0_M and to its own parent FKExtraTail0_M); climbing from it finds
+    the global control. A target joint with no curve (an IK/FK copy) is read
+    through what drives it, up to two levels.
+    """
+    near, top_level = _driver_controllers_split(joint, 0)
+    # The global control (reached by climbing from a group or a copy joint)
+    # counts only when nothing nearer drives the joint.
+    return near or top_level
+
+
+def _driver_controllers_split(joint, depth):
+    """(nearer controls, global controls) driving *joint*; see above."""
     # Skip if this joint is marked to bypass constraint detection.
     if _should_skip_constraint_detection(joint):
-        return []
-    
+        return [], []
+    joint_path = (cmds.ls(joint, long=True) or [joint])[0]
+    top_level = []
+
     controllers = []
     constraints = _constraints_connected_to(
         joint, ('parentConstraint', 'orientConstraint', 'pointConstraint', 'scaleConstraint')
     )
     for constraint in constraints:
+        # Only constraints that move this joint: one the joint merely feeds
+        # (as a target of a blend on another chain) names other chains'
+        # drivers, and their nearest curve can be the global control.
+        if not _constraint_drives_joint(constraint, joint):
+            continue
         for target in _constraint_targets(constraint):
-            controller = _nearest_controller_transform(target)
-            if controller and controller not in controllers:
-                controllers.append(controller)
+            target_path = (cmds.ls(target, long=True) or [target])[0]
+            if joint_path.startswith(target_path + '|'):
+                continue
+            found = []
+            if (depth < 2 and cmds.objectType(target_path, isAType='joint')
+                    and not _has_controller_shape(target_path)):
+                found, deeper_top = _driver_controllers_split(target_path, depth + 1)
+                top_level.extend(deeper_top)
+            if not found:
+                climbed = _nearest_controller_transform(target)
+                if climbed and climbed != target_path and _is_top_controller(climbed):
+                    top_level.append(climbed)
+                else:
+                    found = [climbed]
+            for controller in found:
+                if controller and controller not in controllers:
+                    controllers.append(controller)
+    return controllers, list(dict.fromkeys(top_level))
+
+
+def _is_top_controller(node):
+    """True when no control sits above *node*: the rig's global control."""
+    parents = cmds.listRelatives(node, parent=True, fullPath=True) or []
+    return not (parents and _nearest_controller_transform(parents[0]))
+
+
+def _fk_copies_of_chain(chain, fk_root):
+    """The FK copy of each bind joint, read from the joint's blend constraint.
+
+    The FK copy is the constraint target that is *fk_root* or sits below it.
+    Advanced Skeleton nests each FK joint under the next FK control through
+    groups (FKXTail0_M > FKOffsetTail0Part1_M > ... > FKXTail0Part1_M), so a
+    walk over joint children stops after one joint. Returns None when a bind
+    joint has no such constraint (pairBlend rigs keep the joint-chain walk).
+    """
+    root = (cmds.ls(fk_root, long=True) or [None])[0]
+    if not root:
+        return None
+    copies = []
+    for index, bone in enumerate(chain):
+        found = None
+        for con in _constraints_connected_to(bone, ('parentConstraint', 'orientConstraint', 'pointConstraint')):
+            if not _constraint_drives_joint(con, bone):
+                continue
+            for target in _constraint_targets(con):
+                path = (cmds.ls(target, long=True) or [''])[0]
+                if path == root or path.startswith(root + '|'):
+                    found = path
+                    break
+            if found:
+                break
+        if not found and index == 0:
+            return None
+        copies.append(found)     # None: this bone has no FK copy (an end joint)
+    return copies
+
+
+def _fk_copy_controllers(fk_joint):
+    """Controls moving an FK copy joint: the control it is parented straight
+    under (Advanced Skeleton parents FKXTail0Part1_M directly under the
+    FKTail0Part1_M curve), then its constraint drivers."""
+    if not fk_joint:
+        return []
+    parent = (cmds.listRelatives(fk_joint, parent=True, fullPath=True) or [None])[0]
+    controllers = [parent] if parent and _has_controller_shape(parent) else []
+    for controller in _bone_driver_controllers(fk_joint):
+        if controller not in controllers:
+            controllers.append(controller)
     return controllers
 
 
@@ -2230,10 +2317,15 @@ def collect_bone_controller_manifest(modules_config):
         if is_ikfk:
             fk_root = module_params.get('fk_chain_root')
             if fk_root and cmds.objExists(fk_root):
-                fk_chains = _collect_chains_from_root(fk_root)
-                fk_joints = max(fk_chains, key=len) if fk_chains else []
+                fk_joints = _fk_copies_of_chain(chain, fk_root)
+                if fk_joints is None:
+                    fk_chains = _collect_chains_from_root(fk_root)
+                    fk_joints = max(fk_chains, key=len) if fk_chains else []
+                    driver_lookup = _bone_driver_controllers
+                else:
+                    driver_lookup = _fk_copy_controllers
                 for index, fk_joint in enumerate(fk_joints[:len(chain)]):
-                    for controller in _bone_driver_controllers(fk_joint):
+                    for controller in driver_lookup(fk_joint):
                         snapshot = _query_transform_snapshot(
                             controller, 'bone_driver', module_name,
                             driven_bone=chain[index], anchor_bone=chain[index],
@@ -2381,7 +2473,7 @@ def _constraint_drives_joint(constraint, joint):
     short names, so a plain name test misses the joint the constraint drives.
     """
     joint_path = set(cmds.ls(joint, long=True) or [joint])
-    for out_attr in ('constraintTranslate', 'constraintRotate'):
+    for out_attr in ('constraintTranslate', 'constraintRotate', 'constraintScale'):
         plug = '{}.{}'.format(constraint, out_attr)
         # poleVectorConstraint inherits from pointConstraint in Maya's node
         # type hierarchy, so the type='pointConstraint' filter in the caller
