@@ -1296,6 +1296,11 @@ def root_joint():
     return tops[0] if len(tops) == 1 else None
 
 
+# run_detection_pipeline() takes a root_joint argument, which hides the
+# function above inside it: it calls the function through this name.
+_scene_root_joint = root_joint
+
+
 def manifest_plug():
     """``<root joint>.rig_manifest_json`` (the root may not be named root)."""
     return "{}.{}".format(root_joint() or ROOT_JOINT_NAME, MANIFEST_ATTR)
@@ -2275,35 +2280,74 @@ def _joints_driven_by_constraint(joint, constraint_types):
     return list(set(result))
 
 
+def _constraint_weight_attrs(constraint):
+    """A constraint's target-weight attributes (aliases such as FKXhip_LW0).
+
+    Only names ending in W + index: a plain '*W*' match also catches
+    rotateQuaternionW, an output that leads nowhere upstream.
+    """
+    return [a for a in cmds.listAttr(constraint, string='*W*') or []
+            if '.' not in a and re.search(r'W\d+$', a)]
+
+
 def _upstream_float_control_attr(node, attr):
     """
     Walk upstream connections from node.attr to find the first float/enum
     attribute on a transform/control that is NOT a blend/constraint/math node.
     Returns (node_name, attr_name) or (None, None).
+
+    A node met on the way is walked through its INPUTS (the plug that came
+    out of it is an output, with nothing upstream of it). Blend and
+    constraint nodes are walked through their weight inputs only, so the
+    walk never wanders into their targets (the IK/FK joints). Math nodes are
+    walked through every input: Advanced Skeleton scales its 0-10 switch
+    with unitConversion and builds the FK weight with setRange + reverse.
     """
-    visited = set()
-    queue = [(node, attr)]
-    passthrough_types = {
-        'blendColors', 'pairBlend', 'parentConstraint', 'orientConstraint',
-        'pointConstraint', 'blendTwoAttr', 'unitConversion', 'condition',
+    weight_inputs = {
+        'blendColors': ('blender',),
+        'pairBlend': ('weight',),
+        'blendTwoAttr': ('attributesBlender',),
     }
+    constraint_types = {'parentConstraint', 'orientConstraint', 'pointConstraint'}
+    math_types = {
+        'unitConversion', 'condition', 'reverse', 'setRange', 'clamp',
+        'multiplyDivide', 'plusMinusAverage', 'multDoubleLinear',
+        'addDoubleLinear', 'remapValue',
+    }
+
+    def _inputs(n, node_type):
+        """Upstream plugs feeding the inputs worth following on node n."""
+        if node_type in weight_inputs:
+            plugs = ['{}.{}'.format(n, a) for a in weight_inputs[node_type]]
+        elif node_type in constraint_types:
+            plugs = ['{}.{}'.format(n, a) for a in _constraint_weight_attrs(n)]
+        else:
+            return cmds.listConnections(n, source=True, destination=False, plugs=True) or []
+        found = []
+        for p in plugs:
+            try:
+                found += cmds.listConnections(p, source=True, destination=False, plugs=True) or []
+            except ValueError:
+                pass
+        return found
+
+    visited = set()
+    queue = list(cmds.listConnections(
+        '{}.{}'.format(node, attr), source=True, destination=False, plugs=True
+    ) or [])
     while queue:
-        n, a = queue.pop(0)
-        key = '{}.{}'.format(n, a)
-        if key in visited:
+        plug = queue.pop(0)
+        if plug in visited:
             continue
-        visited.add(key)
-        upstreams = cmds.listConnections(
-            key, source=True, destination=False, plugs=True
-        ) or []
-        for plug in upstreams:
-            parts = plug.split('.')
-            src_node = parts[0]
-            src_attr = '.'.join(parts[1:])
-            node_type = cmds.nodeType(src_node)
-            if node_type in passthrough_types:
-                queue.append((src_node, src_attr))
-            elif node_type == 'transform' or cmds.objectType(src_node, isAType='transform'):
+        visited.add(plug)
+        src_node, src_attr = plug.split('.', 1)
+        node_type = cmds.nodeType(src_node)
+        if node_type in weight_inputs or node_type in constraint_types or node_type in math_types:
+            queue.extend(_inputs(src_node, node_type))
+        elif cmds.objectType(src_node, isAType='transform'):
+            # A switch is always an added attribute; a built-in channel
+            # (a joint's translateX feeding a stretch node) is not one.
+            if src_attr.split('[')[0] in (cmds.listAttr(src_node, userDefined=True) or []):
                 return src_node, src_attr
     return None, None
 
@@ -2326,7 +2370,12 @@ def _constraint_drives_joint(constraint, joint):
     direction as the actual IK/FK target-driver joints do. Without this
     check, detect_ikfk_switch() below matches on all three chains
     independently instead of only the true bind chain.
+
+    Names are compared as full DAG paths: callers pass the joint either way
+    (detection chains are full paths), and listConnections answers with
+    short names, so a plain name test misses the joint the constraint drives.
     """
+    joint_path = set(cmds.ls(joint, long=True) or [joint])
     for out_attr in ('constraintTranslate', 'constraintRotate'):
         plug = '{}.{}'.format(constraint, out_attr)
         # poleVectorConstraint inherits from pointConstraint in Maya's node
@@ -2338,10 +2387,14 @@ def _constraint_drives_joint(constraint, joint):
         # instead of just returning nothing for a genuinely absent attribute.
         if not cmds.attributeQuery(out_attr, node=constraint, exists=True):
             continue
-        conns = cmds.listConnections(
-            plug, source=False, destination=True, plugs=False
-        ) or []
-        if joint in conns:
+        # The output is often wired channel by channel (ctx -> tx, crx -> rx,
+        # as Advanced Skeleton does), which the compound plug does not report.
+        conns = []
+        for p in [plug] + [plug + axis for axis in 'XYZ']:
+            conns += cmds.listConnections(
+                p, source=False, destination=True, plugs=False
+            ) or []
+        if joint_path & set(cmds.ls(conns, long=True) or []):
             return True
     return False
 
@@ -2488,10 +2541,7 @@ def detect_ikfk_switch(chain):
                         # Find the blend attribute driving the constraint weights.
                         # Exclude compound paths like 'target.targetWeight' (no array
                         # index) which cause ValueError in cmds.listConnections.
-                        weight_attrs = [
-                            wa for wa in (cmds.listAttr(con, string='*W*') or [])
-                            if '.' not in wa
-                        ]
+                        weight_attrs = _constraint_weight_attrs(con)
                         switch_ctrl, switch_attr = None, None
                         for wa in weight_attrs[:2]:
                             sc, sa = _upstream_float_control_attr(con, wa)
@@ -3036,8 +3086,8 @@ def run_detection_pipeline(root_joint=None):
     """
     if root_joint:
         root_joints = [root_joint]
-    elif root_joint():
-        root_joints = [root_joint()]
+    elif _scene_root_joint():
+        root_joints = [_scene_root_joint()]
     else:
         root_joints = _get_scene_root_joints()
         # Remove the manifest root if it has no rig children.
