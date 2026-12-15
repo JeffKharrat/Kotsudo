@@ -116,12 +116,17 @@ def _should_skip_constraint_detection(joint):
 # ---------------------------------------------------------------------------
 
 def find_ik_handle_for_start_joint(start_joint):
-    """Return the first ikHandle whose startJoint is *start_joint*, or None."""
+    """Return the first ikHandle whose startJoint is *start_joint*, or None.
+
+    Compared as full DAG paths: *start_joint* may come either way, and
+    listConnections answers with short names.
+    """
+    wanted = set(cmds.ls(start_joint, long=True) or [start_joint])
     for handle in cmds.ls(type='ikHandle') or []:
         conns = cmds.listConnections(
             '{}.startJoint'.format(handle), source=True, destination=False
         ) or []
-        if start_joint in conns or _full_dag_path(start_joint) in conns:
+        if wanted & set(cmds.ls(conns, long=True) or []):
             return handle
     return None
 
@@ -2479,15 +2484,67 @@ def _ancestor_at(joint, levels):
     return current
 
 
-def identify_ik_fk_roots(target_a, target_b):
+def _upstream_ik_handle(node, steps=3):
+    """The ikHandle a joint follows through constraints, or None.
+
+    Some rigs solve IK on a third chain and constrain the IK copy to it:
+    Advanced Skeleton's spline spine, neck and tail move IKXTail0Part1_M with
+    a parent constraint whose target (IKSpTail0Part1FollowOffset_M) sits under
+    IKSpTail0Part1_M, a joint of the spline ikHandle. Walks constraint targets
+    (a non-joint target counts as its nearest joint ancestor) up to *steps*
+    constraints away.
+    """
+    frontier, seen = [node], set()
+    for _ in range(steps + 1):
+        following = []
+        for n in frontier:
+            n = _full_dag_path(n)
+            if not n or n in seen or not cmds.objExists(n):
+                continue
+            seen.add(n)
+            if cmds.objectType(n, isAType='joint'):
+                handle = _ik_handle_for_joint(n)
+                if handle:
+                    return handle
+            cons = []
+            for ct in ('parentConstraint', 'orientConstraint', 'pointConstraint'):
+                for con in cmds.listConnections(n, type=ct, source=True, destination=False) or []:
+                    if con not in cons and _constraint_drives_joint(con, n):
+                        cons.append(con)
+            for con in cons:
+                for target in _constraint_targets(con):
+                    current = cmds.ls(target, long=True) or []
+                    current = current[0] if current else None
+                    while current and not cmds.objectType(current, isAType='joint'):
+                        parents = cmds.listRelatives(current, parent=True, fullPath=True) or []
+                        current = parents[0] if parents else None
+                    if current:
+                        following.append(current)
+        frontier = following
+        if not frontier:
+            break
+    return None
+
+
+def identify_ik_fk_roots(target_a, target_b, levels=0):
     """Tell the IK source chain from the FK one by the ikHandle driving it.
 
     Constraint target order is arbitrary (it is whatever order the rigger
     picked the targets in); the chain an ikHandle solves is the IK chain by
     definition. Returns (ik_root, fk_root) as full paths, or (None, None) when
     exactly one of the two targets is not IK-driven.
+
+    When neither target is on an ikHandle, the one that follows an ikHandle
+    through constraints (see _upstream_ik_handle) is the IK one; its roots are
+    then the ancestors *levels* joints up (the targets' depth in the chain).
     """
     handles = [_ik_handle_for_joint(t) for t in (target_a, target_b)]
+    if not handles[0] and not handles[1]:
+        upstream = [_upstream_ik_handle(t) for t in (target_a, target_b)]
+        if bool(upstream[0]) == bool(upstream[1]):
+            return None, None
+        ik_target, fk_target = (target_a, target_b) if upstream[0] else (target_b, target_a)
+        return _ancestor_at(ik_target, levels), _ancestor_at(fk_target, levels)
     if bool(handles[0]) == bool(handles[1]):
         return None, None
     ik_target, fk_target, handle = (
@@ -2521,9 +2578,10 @@ def detect_ikfk_switch(chain):
     for jnt in sample:
         # --- parentConstraint / orientConstraint / pointConstraint ---
         for ct in ('parentConstraint', 'orientConstraint', 'pointConstraint'):
-            constraints = cmds.listConnections(
-                jnt, type=ct, source=False, destination=True
-            ) or []
+            constraints = []
+            for con in cmds.listConnections(jnt, type=ct, source=False, destination=True) or []:
+                if con not in constraints:
+                    constraints.append(con)
             for con in constraints:
                 if not _constraint_drives_joint(con, jnt):
                     # jnt is a target/driver of this constraint (the IK or FK
@@ -2548,10 +2606,10 @@ def detect_ikfk_switch(chain):
                             if sc:
                                 switch_ctrl, switch_attr = sc, sa
                                 break
-                        ik_root, fk_root = identify_ik_fk_roots(tgt_joints[0], tgt_joints[1])
-                        if not ik_root:
-                            print('[RigManifest] IK/FK on {}: cannot tell the IK chain by its '
-                                  'ikHandle; falling back to constraint target order.'.format(jnt))
+                        ik_root, fk_root = identify_ik_fk_roots(
+                            tgt_joints[0], tgt_joints[1], levels=chain.index(jnt))
+                        proven = bool(ik_root)
+                        if not proven:
                             ik_root, fk_root = tgt_joints[0], tgt_joints[1]
                         blend_details.append({
                             'blend_node_type': 'constraint',
@@ -2560,6 +2618,9 @@ def detect_ikfk_switch(chain):
                             'switch_attr': switch_attr,
                             'ik_chain_root': ik_root,
                             'fk_chain_root': fk_root,
+                            'roots_proven': proven,
+                            'joint': jnt,
+                            'targets': [_full_dag_path(t) for t in tgt_joints[:2]],
                         })
 
         # --- pairBlend ---
@@ -2589,7 +2650,26 @@ def detect_ikfk_switch(chain):
         return None
 
     # Pick the first complete blend record.
-    best = next((d for d in blend_details if d.get('switch_control')), blend_details[0])
+    best = dict(next((d for d in blend_details if d.get('switch_control')), blend_details[0]))
+
+    # The IK/FK chain roots come from the first sampled joint whose IK copy
+    # was told by an ikHandle: on a spline chain the first joint's copy may
+    # not reach the handle while the next one's does.
+    proven = next((d for d in blend_details if d.get('roots_proven')), None)
+    if proven:
+        best['ik_chain_root'], best['fk_chain_root'] = proven['ik_chain_root'], proven['fk_chain_root']
+        # The first joint's constraint names both copies outright: when the
+        # IK root found above is one of them, the FK root is the other (an FK
+        # copy's parents need not form a plain chain, so climbing them from a
+        # deeper joint can land on a control).
+        first = next((d for d in blend_details
+                      if d.get('blend_node_type') == 'constraint' and d.get('joint') == chain[0]), None)
+        ik_path = _full_dag_path(best['ik_chain_root']) if best['ik_chain_root'] else None
+        if first and ik_path in first['targets']:
+            best['fk_chain_root'] = next(t for t in first['targets'] if t != ik_path)
+    elif best.get('blend_node_type') == 'constraint':
+        print('[RigManifest] IK/FK on {}: cannot tell the IK chain by an ikHandle; '
+              'falling back to constraint target order.'.format(chain[0]))
 
     # Attempt to read the current default value of the switch attribute.
     default_value = 0.0
