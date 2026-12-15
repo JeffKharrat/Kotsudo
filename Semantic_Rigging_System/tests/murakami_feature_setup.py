@@ -1,6 +1,7 @@
 """Test setups on the Murakami rig for space switching and driven offset groups.
 
-Run in Maya (Script Editor, Python tab) on the Murakami scene:
+Run in Maya (Script Editor, Python tab) on the Murakami scene, with this
+folder (Semantic_Rigging_System/tests) on sys.path:
 
     import murakami_feature_setup as mfs
     mfs.setup_all()          # adds both setups (safe to run twice)

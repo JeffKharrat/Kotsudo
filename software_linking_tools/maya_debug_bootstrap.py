@@ -2,8 +2,6 @@
 # Send this file to Maya via commandPort, or paste into Maya's Script Editor (Python).
 # After running, attach from VS Code using the "Attach to Maya (debugpy 5678)" configuration.
 
-import sys
-
 try:
     import debugpy  # type: ignore
 except Exception as exc:

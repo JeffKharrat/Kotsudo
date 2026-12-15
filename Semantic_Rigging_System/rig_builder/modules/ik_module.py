@@ -206,9 +206,6 @@ class IKModule(RigModule):
         effector_global_transform = graph_utils.get_bone_global_transform(
             hierarchy, self.chain[-1]
         )
-        effector_position = graph_utils.transform_to_location(
-            effector_global_transform
-        )
         parent_key = self.default_parent_key()
 
         scale_multiplier = float(recipe_data.get("ControlScale") or 1.0)

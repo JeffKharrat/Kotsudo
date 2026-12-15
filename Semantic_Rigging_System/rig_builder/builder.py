@@ -334,7 +334,6 @@ def _preflight_validate(module_defs, warn):
     # the warning fires even when the "missing" parent is a conflict
     # casualty rather than a manifest typo.
     if dropped_names:
-        remaining_names = {m["module_name"] for m in result}
         for module_def in result:
             parent = (module_def.get("connections") or {}).get("parent_module")
             if parent in dropped_names:

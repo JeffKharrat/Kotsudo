@@ -58,9 +58,10 @@ Module `params` additions:
   3. `resolve_control_shape` uses the exact shape (shape rotation = inverse of
      the control's rotation, scale 1), else a built-in shape sized from the
      descriptor, else the module's default.
-  The in-Python mesh builder (`ENABLE_CUSTOM_SHAPE_MESHES`) stays off: a bare
+  An earlier in-Python mesh builder was removed (2026-12-15): a bare
   `unreal.StaticMeshDescription()` crashes the editor; only
-  `StaticMesh.create_static_mesh_description(outer)` is safe.
+  `StaticMesh.create_static_mesh_description(outer)` is safe, if it is ever
+  needed again.
 * Attributes become FLOAT controls (Maya range and value; enums keep 0..N-1).
 * IKFK: the switch attribute's control feeds the FK/IK lerp alpha. When IK is
   attribute value 0 (Maya enum `IK:FK`) the lerp inputs are swapped so the

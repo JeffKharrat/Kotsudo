@@ -1,4 +1,4 @@
-from typing import Any, Iterable, Optional, Sequence, Tuple, cast
+from typing import Any, Sequence, cast
 
 try:
     import unreal  # type: ignore
@@ -142,7 +142,6 @@ class IKFKModule(RigModule):
 
         for idx, bone_name in enumerate(self.chain):
             bone_transform = graph_utils.get_bone_global_transform(hierarchy, bone_name)
-            bone_position = graph_utils.transform_to_location(bone_transform)
             chain_dir = graph_utils.get_chain_direction(hierarchy, self.chain, idx)
             shape_rot = graph_utils.get_control_shape_rotation(bone_transform, chain_dir)
             safe_bone = graph_utils.sanitize_name(bone_name)
@@ -182,7 +181,6 @@ class IKFKModule(RigModule):
         # 2. IK controls and blend data nodes
         # ------------------------------------------------------------------
         tip_transform = graph_utils.get_bone_global_transform(hierarchy, self.chain[-1])
-        effector_pos = graph_utils.transform_to_location(tip_transform)
 
         ik_color = unreal.LinearColor(0.0, 0.7, 1.0, 1.0)
         effector_record = graph_utils.find_controller_record(

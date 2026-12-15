@@ -4,9 +4,10 @@ The Maya exporter stores each controller's curve as polylines (Unreal axes,
 centimetres, centred on the controller origin, in WORLD orientation) plus a
 coarse descriptor. Two strategies are tried, best first:
 
-1. Custom mesh -- the polylines are turned into a thin tube mesh, saved as a
-   StaticMesh asset, registered in a project shape library and referenced by
-   name. This reproduces the exact Maya curve.
+1. Exact shape -- the Maya exporter writes each curve as a smooth tube mesh
+   in a shapes FBX (tools/maya/shape_tube.py); ``prepare_shape_library``
+   imports those meshes into a project shape library, referenced by name.
+   This reproduces the exact Maya curve.
 2. Built-in shape -- the descriptor's kind (circle / rectangle / box / sphere)
    picks a stock library shape, oriented and scaled to the measured extents.
 
@@ -30,13 +31,6 @@ except ImportError:
 # Exact shapes via the shapes FBX exported from Maya (see prepare_shape_library).
 ENABLE_FBX_SHAPES = True
 
-# Experimental in-Python mesh builder. OFF: an earlier version used a bare
-# ``unreal.StaticMeshDescription()`` and hard-crashed the editor (null pointer
-# in StaticMeshDescription.dll, EXCEPTION_ACCESS_VIOLATION 0x38 -- try/except
-# cannot catch that). The code now uses StaticMesh.create_static_mesh_description
-# but it is unverified in this project, so it stays opt-in.
-ENABLE_CUSTOM_SHAPE_MESHES = False
-
 SHAPE_ROOT = "/Game/RigBuilder/Shapes"
 LIBRARY_NAME = "RigBuilder_ShapeLibrary"
 DEFAULT_LIBRARY_PATH = "/ControlRig/Controls/DefaultControlShapeLibrary.DefaultControlShapeLibrary"
@@ -56,8 +50,6 @@ _BUILTIN_BY_KIND = {
     "sphere": ("Sphere_Thick", "Sphere_Solid"),
 }
 
-_custom_cache = {}          # shape_id -> shape name or None
-_custom_disabled_reason = None
 _warned = set()
 
 
@@ -78,14 +70,6 @@ def _warn_once(key, message):
 # Small math helpers (kept local so this module has no dependency on
 # graph_utils and can be imported first).
 # ---------------------------------------------------------------------------
-
-def _vec(values):
-    return unreal.Vector(float(values[0]), float(values[1]), float(values[2]))
-
-
-def _sub(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
 
 def _cross(a, b):
     return (
@@ -147,105 +131,6 @@ def _multiply(a, b):
     if hasattr(result, "normalize"):
         result.normalize()
     return result
-
-
-# ---------------------------------------------------------------------------
-# Strategy 1: custom mesh
-# ---------------------------------------------------------------------------
-
-def _tube_geometry(strands, radius):
-    """Triangulate polylines as thin 3-sided tubes.
-
-    Returns (positions, triangles) with triangles as index triples.
-    """
-    positions, triangles = [], []
-    for strand in strands:
-        points = [tuple(p) for p in strand.get("points", [])]
-        if strand.get("closed") and len(points) > 2 and points[0] != points[-1]:
-            points.append(points[0])
-        for a, b in zip(points[:-1], points[1:]):
-            direction = _normalise(_sub(b, a))
-            if direction == (0.0, 0.0, 0.0):
-                continue
-            helper = (0.0, 0.0, 1.0) if abs(direction[2]) < 0.9 else (1.0, 0.0, 0.0)
-            side = _normalise(_cross(direction, helper))
-            up = _cross(direction, side)
-            ring = []
-            for k in range(3):
-                angle = 2.0 * math.pi * k / 3.0
-                offset = tuple(
-                    radius * (math.cos(angle) * side[i] + math.sin(angle) * up[i])
-                    for i in range(3)
-                )
-                ring.append(offset)
-            base = len(positions)
-            for end in (a, b):
-                for offset in ring:
-                    positions.append((end[0] + offset[0], end[1] + offset[1], end[2] + offset[2]))
-            for k in range(3):
-                k2 = (k + 1) % 3
-                triangles.append((base + k, base + k2, base + 3 + k))
-                triangles.append((base + k2, base + 3 + k2, base + 3 + k))
-    return positions, triangles
-
-
-def _create_static_mesh_asset(name):
-    tools = unreal.AssetToolsHelpers.get_asset_tools()
-    path = f"{SHAPE_ROOT}/{name}"
-    if unreal.EditorAssetLibrary.does_asset_exist(path):
-        return unreal.EditorAssetLibrary.load_asset(path)
-
-    errors = []
-    factories = []
-    if hasattr(unreal, "StaticMeshFactory"):
-        factories.append(unreal.StaticMeshFactory())
-    factories.append(None)
-    for factory in factories:
-        try:
-            asset = tools.create_asset(name, SHAPE_ROOT, unreal.StaticMesh, factory)
-            if asset:
-                return asset
-        except Exception as exc:
-            errors.append(str(exc))
-    raise RuntimeError("could not create a StaticMesh asset (" + "; ".join(errors) + ")")
-
-
-def _build_static_mesh(name, strands):
-    all_points = [p for strand in strands for p in strand.get("points", [])]
-    if not all_points:
-        raise RuntimeError("shape has no points")
-    lows = [min(p[i] for p in all_points) for i in range(3)]
-    highs = [max(p[i] for p in all_points) for i in range(3)]
-    diagonal = math.sqrt(sum((highs[i] - lows[i]) ** 2 for i in range(3)))
-    radius = max(diagonal * 0.012, 0.15)
-
-    positions, triangles = _tube_geometry(strands, radius)
-    if not triangles:
-        raise RuntimeError("shape produced no geometry")
-
-    mesh = _create_static_mesh_asset(name)
-    # NEVER build a description with a bare ``unreal.StaticMeshDescription()``:
-    # its attributes are unregistered and the first vertex call dereferences a
-    # null pointer (hard editor crash, see the 0x38 access violation in
-    # Saved/Logs). The engine's factory function registers them, and takes the
-    # mesh as outer.
-    description = unreal.StaticMesh.create_static_mesh_description(mesh)
-    if description is None:
-        raise RuntimeError("StaticMesh.create_static_mesh_description returned None")
-
-    polygon_group = description.create_polygon_group()
-    vertex_ids = []
-    for position in positions:
-        vertex_id = description.create_vertex()
-        description.set_vertex_position(vertex_id, _vec(position))
-        vertex_ids.append(vertex_id)
-    for a, b, c in triangles:
-        instances = [description.create_vertex_instance(vertex_ids[i]) for i in (a, b, c)]
-        description.create_triangle(polygon_group, instances)
-
-    mesh.build_from_static_mesh_descriptions([description], False, True)
-    unreal.EditorAssetLibrary.save_loaded_asset(mesh)
-    return mesh
 
 
 def _get_or_create_library():
@@ -575,28 +460,9 @@ def pole_vector_shape():
 def ensure_custom_shape(rig, shape_id, shape_data):
     """Name of the exact imported shape for ``shape_id``, or None.
 
-    Shapes come from ``prepare_shape_library``; the experimental in-Python mesh
-    builder is used only when ENABLE_CUSTOM_SHAPE_MESHES is set.
+    Shapes come from the shapes FBX imported by ``prepare_shape_library``.
     """
-    if shape_id in _registered:
-        return _registered[shape_id]
-
-    global _custom_disabled_reason
-    if not ENABLE_CUSTOM_SHAPE_MESHES or _custom_disabled_reason:
-        return None
-    if shape_id in _custom_cache:
-        return _custom_cache[shape_id]
-    name = f"{SHAPE_PREFIX}{shape_id}"
-    try:
-        mesh = _build_static_mesh(name, shape_data.get("strands") or [])
-        _register_shapes(rig, {name: mesh})
-        _custom_cache[shape_id] = name
-        return name
-    except Exception as exc:
-        _custom_cache[shape_id] = None
-        _custom_disabled_reason = str(exc)
-        _warn_once("custom-shapes", f"In-Python shape mesh builder failed ({exc}).")
-        return None
+    return _registered.get(shape_id)
 
 
 # ---------------------------------------------------------------------------

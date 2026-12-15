@@ -43,7 +43,7 @@ def control(name, position, parent=None):
 def build():
     cmds.file(new=True, force=True)
     cmds.select(clear=True)
-    root = cmds.joint(name="root", position=(0, 0, 0))
+    cmds.joint(name="root", position=(0, 0, 0))
     chest = cmds.joint(name="chest_jnt", position=(0, 10, 0))
     head = cmds.joint(name="head_jnt", position=(0, 15, 0))
     cmds.select(clear=True)

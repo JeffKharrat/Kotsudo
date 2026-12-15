@@ -1304,8 +1304,6 @@ def manifest_section(setups=None):
     key, space role and the setup it belongs to, so the pose and animation
     checks find the animator controls as they do on tagged rigs.
     """
-    import export_rig_manifest as erm
-
     setups = read_setups() if setups is None else setups
     index = _Index(setups)
     section = {"setups": [], "notes": []}

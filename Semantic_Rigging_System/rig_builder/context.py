@@ -249,7 +249,7 @@ class RigContext:
         controller channels through the exported maths (an enum space switch,
         a reversed IK/FK blend...). Returns its key, or None when it cannot be
         built -- the reason is logged and the caller falls back."""
-        from . import constraints, driver_ops, graph_utils
+        from . import driver_ops, graph_utils
 
         name = str(record.get("name") or "space")
 

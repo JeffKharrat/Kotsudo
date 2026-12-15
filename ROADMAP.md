@@ -120,7 +120,7 @@
 | IK module | `Semantic_Rigging_System/rig_builder/modules/ik_module.py` |
 | Graph utilities | `Semantic_Rigging_System/rig_builder/graph_utils.py` |
 | Maya stubs | `maya-stubs/` |
-| Old/archived scripts | `old_scripts/`, `archive/` |
+| Archived retake methods | `Semantic_Rigging_System/archive/retake_methods/` |
 
 ---
 
