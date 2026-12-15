@@ -1,27 +1,40 @@
-# Semantic Rigging System
+# Project brief
+
+*Last updated: 2026-12-15*
 
 ## Goal
 
-- Build a metadata-driven, recipe-based Control Rig construction system for Unreal Engine 5.6.
-- Use skeletal metadata plus recipe assets to reconstruct rig modules automatically.
-- Grow from isolated module generation into a reusable builder for larger rig reconstruction.
+Carry an animator-facing rig from Maya to Unreal Engine 5.6 as a working
+Control Rig, built automatically from a description of what the rig does, and
+measure how close the rebuilt rig is to the original.
 
-## Current Direction
+## Principles
 
-- `RigBuilder` is the orchestration layer.
-- `metadata_reader` detects modules from bone metadata.
-- `graph_utils` owns Control Rig hierarchy and graph helper logic.
-- `rig_builder/modules` contains module implementations.
-- `IKLimb` is the first working module type.
+- **Describe, don't copy.** The Maya side writes what the rig does (modules,
+  controls, spaces, sliders, shapes) into a manifest stored in the FBX; the
+  Unreal side rebuilds it with Control Rig's own nodes.
+- **Measure, don't parse.** Values that are hard to read from the Maya graph
+  are measured from the rig's behaviour, and every build is checked by posing
+  both rigs the same way (the pose check).
+- **Two ways in.** A rig is either tagged by hand in the Kotsudo window
+  (FK chain, IK limb, IK/FK switch, spline IK), or, for a matrix rig whose
+  setups describe themselves, read directly (rig base, FK chain, IK/FK limb,
+  ribbon, spline).
+- **Never break the build.** A feature Unreal cannot reproduce is logged with
+  its reason and falls back; the rest of the rig still builds.
 
-## Current Scope
+## Parts
 
-- Source asset loading from skeleton or skeletal mesh.
-- Metadata parsing for `ModuleType`, `ModuleName`, and `Role`.
-- Module detection and module instantiation.
-- Control Rig graph/control generation for IK limbs.
-- Recipe asset hookup for module-specific settings.
+| Part | Where |
+|---|---|
+| Maya window, exporter, setup reader, test poses, clip export | `tools/maya/` |
+| Unreal builder: orchestration (`builder.py`), shared state (`context.py`), graph helpers (`graph_utils.py`), modules (`modules/`) | `rig_builder/` |
+| Pose check and animation import | `rig_builder/pose_harness.py`, `anim_import.py`, `anim_keys.py` |
+| Shared Control Rig functions | `rig_builder/strip_functions.py`, `space_functions.py`, `driven_groups.py` |
+| Unreal window | `tools/unreal/` |
 
-## Working Assumption
+## Scope today
 
-- The project is heading toward semantic rig reconstruction: a system that reads structure and meaning from assets, then builds the matching Control Rig automatically.
+- Test character: Murakami (V06 classic rig, V010 and V11 matrix rigs).
+- Next: rigs not built for Kotsudo (research step R2 in the root
+  [ROADMAP.md](../../ROADMAP.md)).

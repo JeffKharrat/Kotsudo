@@ -1,127 +1,89 @@
-# Kotsudo — Roadmap (June → September 2026)
+# Kotsudo roadmap
 
-> **Goal**: Complete the semantic rigging pipeline (Maya → UE5.6) and deliver a finished research thesis by end of September.
+The one roadmap for the project (research and engineering). The day-to-day
+state and next step are in
+[Semantic_Rigging_System/docs/handoff.md](Semantic_Rigging_System/docs/handoff.md).
 
----
+*Last updated: 2026-12-15*
 
-## Current State (End of May 2026)
+## Research question
 
-### ✅ Done
-- Maya rig authoring workflow: controllers, FK/IK, Spline IK, blendshapes, space-switching, naming conventions (Issue #1, #8)
-- Pipeline design documented: FBX + JSON sidecar strategy (Issue #16)
-- Metadata schema defined for controllers (Issue #10)
-- Python-based Maya export (FBX exporter + JSON exporter) (Issue #9)
-- UE5 Python builder prototype: reads JSON, creates Control Rig controls (Issue #9, #15)
-- Rig Manifest system: `RIG_MANIFEST` joint carrying full rig JSON in FBX (Issue #22)
-- Manifest-first / bone-attribute-fallback detection logic (Issue #22)
-- Rigging feature comparison table: Maya vs UE5.6 (Issue #11)
-- Maya ↔ UE node equivalence map (Issue #4)
-- Industry networking & interviews (TIGS, Autodesk × CG World, LinkedIn outreach) (Issues #19, #20)
-- Studio outreach list compiled (Issue #13)
+Can an animator-facing rig be carried from Maya to Unreal as a description of
+what it does (structure read from the rig, values measured from its
+behaviour), and how close is the rebuilt rig, by a fair measure? In short:
+when is a rebuilt rig still the same rig? The answer is measured per observer
+(the animator, the viewer, the pipeline, the engine) against declared
+tolerance tiers.
 
-### 🔧 In Progress
-- Semantic Rigging System builder (`Semantic_Rigging_System/rig_builder/`)
-  - `builder.py`, `context.py`, `graph_utils.py`, `metadata_reader.py`
-  - Modules: `ik_module.py`, `rig_module.py`
+## Done
 
-### ⚠️ Known Blockers / Limitations
-- UE metadata is static at import-time; cannot refresh dynamically (Issue #21)
-- Forward-solve node order must be explicitly controlled to avoid module interference (Issues #21, #22)
-- Spline IK offsets on non-straight chains in UE (Issue #7)
-- Stretch/squash deferred (Issue #12)
+| When | What |
+|---|---|
+| Jul 2026 | Manifest inside the FBX; tagged modules: FK chain, IK limb, IK/FK switch, spline IK |
+| Sep 2026 | Controllers carried over (placement, shapes, switches, constraints); manifest v6; pose check (Maya vs Unreal) |
+| Oct 2026 | Constraint spaces, graph layout, blendshapes from sliders, space switching, offset and driven groups, materials (written), explainer page |
+| Nov 2026 | Animation clips from Maya; matrix rigs read from their own setups (Murakami V010): limbs, ribbons, splines; first Unreal runs of these features (R1) |
+| Dec 2026 | Retakes by key copy with an Animator layer; Kotsudo windows in Maya and Unreal; tube controller shapes; one shared function library (build 504 s to 265 s on V11); fair scoring of straight limbs; Murakami V11 at 31/31 modules within T1 |
 
----
+## Now: research steps
 
-## Phase 1 — Pipeline Completion (June 1 – June 29)
+| Step | Goal | Planned | State |
+|---|---|---|---|
+| R1 | First Unreal run of the new features | early Nov 2026 | Done |
+| R2 | Two rigs not built for Kotsudo, tagged, built and scored | early Dec 2026 | **Next, overdue** |
+| R3 | Metrics: the observer measures and tiers, reported on all rigs | mid Dec 2026 | Waiting on R2 |
+| R4 | A small inference test (detail in the research reference doc) | early Jan 2027 | Not started |
+| R5 | arXiv paper and SIGGRAPH 2027 Talk abstract | early Feb 2027 | Not started |
 
-### Week 1 (Jun 1–8): Spline IK Module
-- [ ] Implement `spline_ik_module.py` in `rig_builder/modules/`
-- [ ] Handle curve generation, twist, and control-point mapping
-- [ ] Test with a spine chain (5+ joints)
+R2 matters most: every result so far comes from one character (Murakami)
+tagged by hand. A good pair is one matrix rig and one classic constraint rig,
+both made by other people. Whatever is hard to tag, or not supported, is a
+result in itself.
 
-### Week 2 (Jun 9–15): FK Module + IK/FK Switch
-- [ ] Implement `fk_module.py` in `rig_builder/modules/`
-- [ ] Implement IK/FK blend logic (attribute-driven switching)
-- [ ] Validate on arm/leg chains
+## Engineering backlog
 
-### Week 3 (Jun 16–22): Space Switching & Forward-Solve Order
-- [ ] Implement `space_switch_module.py`
-- [ ] Define and enforce explicit execution order in `builder.py` (topological sort from manifest dependencies)
-- [ ] Test multi-module rigs (spine + arms + legs) for ordering correctness
+Ordered by usefulness for R2 and R3.
 
-### Week 4 (Jun 23–29): Manifest Robustness & Maya Exporter Polish
-- [ ] Finalize Maya-side `rig_manifest_export.py` covering all module types
-- [ ] Add validation step: schema check before export
-- [ ] End-to-end test: fresh Maya scene → FBX+manifest → UE import → auto-build rig
+1. **Say what the exporter skips.** `export_rig_manifest.py` ignores some
+   failed Maya queries without a message; on an unknown rig, each skip should
+   be logged and listed in the export summary.
+2. **First Unreal run** of the Rotation and Position constraints and of
+   materials (written, never seen running).
+3. **One logging style** in the builder (today: `print`, `unreal.log` and the
+   builder's logger are mixed).
+4. **Paths not tied to `E:\Kotsudo`** in the Unreal startup script and the
+   Maya launcher.
+5. **More offline tests:** ribbon and spline maths, space switches, key copy;
+   and one command that runs every offline test.
+6. **Merge `feature/matrix-rig-support` into `main`** (main stops at
+   3 November 2026).
+7. **Speed** (see [performance.md](Semantic_Rigging_System/docs/performance.md)):
+   build only the modules that changed; a shared function for the spline
+   chord walk (about 1,000 nodes); cache Maya scene reads.
+8. **Shared library upkeep:** a tool to list and remove functions no rig calls
+   any more (they are never removed automatically, on purpose).
 
----
+## Later
 
-## Phase 2 — Integration & Validation (July 1 – July 27)
+- Deformers beyond skinning and blendshapes.
+- A compiled C++ RigUnit per setup type (ribbon point, spline chord walk),
+  once the setup types are stable.
+- Facial rigs beyond slider-driven blendshapes.
+- Open-source release: examples, a second sample character, licensing review.
 
-### Week 5 (Jun 30–Jul 6): Full Character Test
-- [ ] Apply pipeline to a complete biped character (body + face basics)
-- [ ] Document failures, fix edge cases
-- [ ] Stretch/squash reintroduction if feasible (Issue #12)
+## Open questions
 
-### Week 6 (Jul 7–13): Animation Round-Trip
-- [ ] Export Maya animation → import into UE Control Rig
-- [ ] Test animation retake workflow: modify keys on UE-side controls
-- [ ] Measure visual parity and iteration time
+- Which tolerance tiers does each observer need (animator, viewer, pipeline)?
+- How much of a rig's description can be inferred instead of tagged by hand?
+- Where does a baked clip become a better choice than a rebuilt rig?
 
-### Week 7 (Jul 14–20): Polish & UX
-- [ ] Control shapes/colors from manifest
-- [ ] Naming template system from DataAsset recipes
-- [ ] One-click "Rebuild Rig" editor utility in UE
+## Key files
 
-### Week 8 (Jul 21–27): Evaluation & Metrics
-- [ ] Round-trip timing benchmarks (manual vs automated)
-- [ ] Document failure modes and their workarounds
-- [ ] Collect final qualitative feedback (if possible, from contacted studios)
-
----
-
-## Phase 3 — Thesis Writing (August 1 – September 28)
-
-### August: Drafting
-
-| Week | Focus |
-|------|-------|
-| Aug 1–10 | Outline + Introduction + Related Work |
-| Aug 11–17 | Methodology chapter (pipeline design, manifest system, module architecture) |
-| Aug 18–24 | Implementation chapter (code walkthrough, key decisions, UE limitations) |
-| Aug 25–31 | Results chapter (benchmarks, comparison tables, screenshots/videos) |
-
-### September: Revision & Delivery
-
-| Week | Focus |
-|------|-------|
-| Sep 1–7 | Discussion chapter (trade-offs, limitations, future work) |
-| Sep 8–14 | Conclusion + Abstract + References |
-| Sep 15–21 | Full revision pass; advisor feedback incorporation |
-| Sep 22–28 | Final formatting, submission preparation, repository cleanup |
-
----
-
-## Stretch Goals (if time permits)
-
-- [ ] Facial rig module (blendshape-driven controls via morph targets)
-- [ ] Quaternion-based IK/FK matching (upgraded from simple switch)
-- [ ] DataAsset-based recipe system fully in UE (C++ or Blueprint)
-- [ ] Open-source release preparation (documentation, examples, licensing cleanup)
-
----
-
-## File References
-
-| Area | Key Files |
-|------|-----------|
-| Builder core | `Semantic_Rigging_System/rig_builder/builder.py` |
-| Manifest reader | `Semantic_Rigging_System/rig_builder/metadata_reader.py` |
-| IK module | `Semantic_Rigging_System/rig_builder/modules/ik_module.py` |
-| Graph utilities | `Semantic_Rigging_System/rig_builder/graph_utils.py` |
-| Maya stubs | `maya-stubs/` |
+| Area | Files |
+|---|---|
+| Maya export | `Semantic_Rigging_System/tools/maya/export_rig_manifest.py`, `setup_reader.py`, `tagger_window.py` |
+| Unreal build | `Semantic_Rigging_System/rig_builder/builder.py`, `context.py`, `modules/` |
+| Pose check | `Semantic_Rigging_System/rig_builder/pose_harness.py`, `tools/maya/export_test_poses.py` |
+| Animation | `Semantic_Rigging_System/tools/maya/export_animation.py`, `rig_builder/anim_keys.py` |
+| Shared functions | `Semantic_Rigging_System/rig_builder/strip_functions.py` |
 | Archived retake methods | `Semantic_Rigging_System/archive/retake_methods/` |
-
----
-
-*Last updated: 2026-05-30*

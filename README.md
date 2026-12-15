@@ -1,142 +1,132 @@
-# Kostudo — Research Project + Tooling
+# Kotsudo
 
-Animation & Rigging in Unreal Engine: Unlocking the workflow between industry standards and new horizons
+**Carry an animator's rig from Maya to Unreal Engine 5.6 as a working Control Rig, and measure how close it is.**
 
-This repository hosts my research project and its supporting tooling. It explores a practical, reliable pipeline between Autodesk Maya and Unreal Engine 5 (UE5) for character rigs and animation, and provides scripts/utilities to iterate quickly (send code to Maya, debug, etc.).
+Kotsudo reads a Maya rig, describes what it does (its limbs, spines, controls,
+spaces and sliders) in a manifest stored inside the FBX, and rebuilds the same
+rig as a Control Rig in Unreal. It then checks the result by posing both rigs
+the same way and comparing every joint.
 
-Repository: https://github.com/CrapyShit/Kostudo
+It is also a research project. The question is: *when is a rebuilt rig still
+the same rig?* The answer Kotsudo works toward is a fair, measured one: the
+same control moves, the same joints, within declared tolerances.
 
-— The code enables rapid prototyping inside Maya.
-— The documentation tracks research questions, plan, experiments, and outcomes.
+## Where it stands (December 2026)
 
-If you’re here only for the tooling, jump to Developer workflow.
+Tested on one character, Murakami, in three versions (a classic constraint rig
+and two matrix rigs).
 
-## Research overview
+| What | Result on Murakami V11 |
+|---|---|
+| Modules rebuilt | 31 (FK chains, IK/FK limbs, ribbons, a spline spine) |
+| Pose check | 31/31 modules within tier T1 |
+| Build time in Unreal | about 4.5 minutes |
+| Animation retake check | within T1 (0.026 cm) |
 
-Context and motivation
-- Many studios lack a smooth rigging/animation workflow between Maya and UE5. Current workarounds (baked animations, Alembic, simplified rigs) often block late animation edits inside UE5 and introduce compatibility overhead.
-- UE5’s pipeline and ecosystem are evolving; there is no widely adopted, standardized “rig to game” path for full-fidelity rigs today.
+Working today: FK chains, IK/FK limbs with switching, spline IK, ribbons,
+constraints and follow spaces, space switching, offset groups driven by
+sliders, custom attributes, blendshapes driven by sliders, controller shapes,
+animation clips with retakes on an Animator layer inside Unreal. Written but
+not yet seen running in Unreal: Rotation and Position constraints, and
+materials.
 
-Objectives
-- Evaluate whether a structured and dependable Maya ↔ UE5 pipeline can be built with today’s tools and formats.
-- Compare alternatives and quantify trade‑offs (complexity, robustness, iteration speed, data fidelity).
-- Prototype scripts to automate data prep/transfer, aiming at repeatable steps a small team could adopt.
+The main limit: every result so far comes from one character tagged by hand.
+Testing rigs not built for Kotsudo is the next step (see [ROADMAP.md](ROADMAP.md)).
 
-Hypothesis and approach
-- With targeted automation and careful format choices (e.g., FBX, JSON sidecars, Python APIs), it should be possible to reconstruct enough rig logic inside UE5 to support useful iterations—without full re‑rigging or excessive manual labor.
+## How it works
 
-Key questions
-- Which export format(s) and metadata are minimally sufficient to reproduce the required rig behavior inside UE5?
-- What is the breakpoint where baked animation becomes preferable over reconstructed controls?
-- How much developer time does automation save compared to manual prep in DCC tools?
+1. **Maya: tag and export.** The Kotsudo window in Maya tags joint chains as
+   modules (or reads a matrix rig's setups directly), checks them, and exports
+   the FBX with the manifest, the controller shapes and a set of test poses.
+2. **Unreal: build.** The Kotsudo window in Unreal builds the Control Rig from
+   the FBX: controls, solvers, spaces, sliders and shapes. Shared maths lives in
+   one function library, `/Game/RigBuilder/Kotsudo_Functions`.
+3. **Unreal: check.** The pose check replays the Maya test poses on the
+   Control Rig and reports every joint's error, module by module.
+4. **Animation.** Maya clips are exported with their keys; in Unreal they are
+   copied onto the Control Rig as keys, with an Animator layer for retakes.
 
-Methodology (high‑level)
-- Iterate on a test character and animation set; export from Maya with different strategies (baked, partial controls, metadata sidecars).
-- Use Python automation (Maya cmds/OpenMaya; UE‑side import steps if applicable) to minimize human error.
-- Measure: round‑trip time, failure modes, editability in UE5, and visual parity.
+The full explanation, feature by feature with pictures, is the explainer page:
+[docs/explainer/kotsudo-explained.html](Semantic_Rigging_System/docs/explainer/kotsudo-explained.html).
 
-## Research plan and milestones
+## Getting started
 
-Timeline (academic year)
-1) Literature review — October
-   - Survey rig/animation transfer methods; collect pros/cons and studio feedback.
-   - Assess feasibility of refined UE5 pipelines for small/indie filmmaking teams.
+Paths below assume the repository lives at `E:\Kotsudo`; adjust them if not.
 
-2) UE5 Rigging Pipeline Development — November → July
-   2.1 Early development (November)
-     - Select languages/APIs (Python, JSON, FBX, command ports) and set up this repo/workspace.
-     - Prepare test assets for repeatable experiments.
-   2.2 Pipeline Part 01 (December → January)
-     - Extract rig data from Maya with the most workable formats (JSON sidecars, FBX).
-     - Establish repository structure and automation entry points.
-   2.3 Pipeline Part 02 (February → April)
-     - Prototype multiple export strategies; validate on different rigs/animations.
-     - Refine scripts to meet export needs and reduce manual steps.
-   2.4 Pipeline Part 03 (May → July)
-     - Integrate in UE; verify import correctness and data integrity.
-     - Evaluate add‑on UE5 tools for final polish; fix issues found in end‑to‑end trials.
+**Maya (2026).** Add a shelf button (Python):
 
-3) Thesis writing — August → September
-   - Document methods, experiments, and final pipeline.
-   - Analyze results and position them vs. industry standards and alternative workflows.
+```python
+import sys, importlib
+sys.path.insert(0, r"E:\Kotsudo\Semantic_Rigging_System\tools\maya")
+importlib.invalidate_caches()
+import kotsudo_launcher; importlib.reload(kotsudo_launcher); kotsudo_launcher.launch()
+```
 
-Deliverables tracked in this repo
-- Scripts and automation glue (PowerShell and Python).
-- Experiment notes and results summaries (to be added in docs/).
-- Minimal test assets references and instructions (actual large assets may require Git LFS or external links).
+**Unreal (5.6).** Copy `Semantic_Rigging_System/tools/unreal/init_unreal.py`
+into the project's `Content/Python/` folder. At editor start it adds a
+**Kotsudo** toolbar button that opens the Kotsudo window. Each step in the
+window runs one of the `run_*.py` scripts, which also work on their own
+(File > Execute Python Script).
 
-## Developer workflow (tooling)
+## Repository map
 
-### One-time setup in Maya
+| Folder | What is in it |
+|---|---|
+| `Semantic_Rigging_System/tools/maya/` | Maya side: the Kotsudo window, the exporter, setup reader, test poses, clip export |
+| `Semantic_Rigging_System/rig_builder/` | Unreal side: the builder, modules, pose check, animation import |
+| `Semantic_Rigging_System/tools/unreal/` | The Kotsudo window in Unreal and its startup script |
+| `Semantic_Rigging_System/run_*.py` | One script per Unreal step (build, pose check, animation export and keys) |
+| `Semantic_Rigging_System/tests/` | Offline tests (plain Python) and Maya tests (run with `mayapy`) |
+| `Semantic_Rigging_System/docs/` | Explainer page, course page, and the engineering notes below |
+| `Semantic_Rigging_System/schema/` | JSON schema of the manifest |
+| `Semantic_Rigging_System/archive/` | Retired retake methods, kept for reference |
+| `software_linking_tools/` | Send code from VS Code to Maya, and debug Maya with debugpy |
+| `maya-stubs/` | Type stubs for Maya's Python modules (editor help only) |
 
-- Copy-paste and run `tools/maya_link_startup.py` in Maya's Script Editor (Python), or put it on a shelf button.
-- It will:
-  - Ensure `debugpy` is available (tries to install via mayapy if needed).
-  - Start a debug server on `127.0.0.1:5678`.
-  - Open a Maya commandPort on `:7002` to receive code from VS Code.
+## Docs
 
-### Send the current file from VS Code
+| Doc | About |
+|---|---|
+| [kotsudo-explained.html](Semantic_Rigging_System/docs/explainer/kotsudo-explained.html) | Every feature: what it is in Maya, the challenges, the solution, the proof, the limits |
+| [kotsudo-rig-course.html](Semantic_Rigging_System/docs/course/kotsudo-rig-course.html) | A course on the matrix setups in Maya and Unreal (chapters 1–2 so far) |
+| [pose-check.md](Semantic_Rigging_System/docs/pose-check.md) | How the pose check measures a rebuilt rig |
+| [animation-export.md](Semantic_Rigging_System/docs/animation-export.md) | Animation export and retakes |
+| [setup-rig-v010-support.md](Semantic_Rigging_System/docs/setup-rig-v010-support.md) | Matrix rigs whose setups describe themselves |
+| [controller-export.md](Semantic_Rigging_System/docs/controller-export.md) | Controllers, shapes and attributes |
+| [performance.md](Semantic_Rigging_System/docs/performance.md) | Build and export speed, memory, shared functions |
+| [module-contract.md](Semantic_Rigging_System/docs/module-contract.md), [naming-conventions.md](Semantic_Rigging_System/docs/naming-conventions.md) | Module interface and names |
+| [murakami-rig-explained.md](Semantic_Rigging_System/docs/murakami-rig-explained.md) | The Murakami test rig ([simple](Semantic_Rigging_System/docs/murakami-rig-explained-simple.md), [français](Semantic_Rigging_System/docs/murakami-rig-explique.fr.md)) |
+| [handoff.md](Semantic_Rigging_System/docs/handoff.md) | Last verified state and the next step |
 
-- Press Ctrl+Shift+P → “Run Task” → “Send current file to Maya”. It will send the file currently open in the active editor.
-- Or bind a key to that task if you use it frequently.
-- The task runs `tools/send_to_maya.ps1 ${file}`, which tells Maya to execute the file with `runpy.run_path()`.
+## Tests
 
-Notes:
-- Output and exceptions show up in Maya's Script Editor; the task only reports send status.
-- If you see a connection error, make sure you ran `tools/maya_link_startup.py` in Maya so the commandPort is open on :7002.
+```powershell
+py Semantic_Rigging_System/tests/offline_blendshapes_test.py
+py Semantic_Rigging_System/tests/offline_driven_groups_test.py
+py Semantic_Rigging_System/tests/offline_materials_test.py
+```
 
-### Debugging (optional)
+The `maya_*_test.py` files run with Maya's Python, for example
+`"C:/Program Files/Autodesk/Maya2026/bin/mayapy.exe" Semantic_Rigging_System/tests/maya_space_switch_test.py`.
+In Unreal, the pose check runs after every build.
 
-- After running `tools/maya_link_startup.py`, use the included VS Code launch config:
-  - Run → “Attach to Maya (debugpy 5678)”.
-- Set breakpoints in your script; when you send the file, the debugger will hit them.
+## Developer workflow (optional)
 
-### Configuration
+To send the open file from VS Code to Maya: run
+`software_linking_tools/maya_link_startup.py` once in Maya's Script Editor
+(it opens a commandPort on `127.0.0.1:7002` and a debugpy server on `5678`),
+then use the VS Code task **Send current file to Maya**, or:
 
-- Host/port for the sender can be overridden:
-  ```powershell
-  # PowerShell (examples)
-  # Send with defaults (127.0.0.1:7002):
-  .\tools\send_to_maya.ps1 .\scripts\my_script.py
+```powershell
+.\software_linking_tools\send_to_maya.ps1 .\path\to\script.py
+```
 
-  # Send to a different port
-  .\tools\send_to_maya.ps1 .\scripts\my_script.py -MayaPort 7003
-  ```
-- You can also use the Python sender directly if you prefer:
-  ```powershell
-  py -3 .\tools\send_to_maya.py .\scripts\my_script.py --host 127.0.0.1 --port 7002
-  ```
-- The task already uses PowerShell, so no local Python is required.
-
-## Troubleshooting
-
-- Connection refused when sending a file
-  - Make sure you ran `tools/maya_link_startup.py` in Maya so the commandPort is open (default: 127.0.0.1:7002).
-  - Firewalls can block localhost ports; allow Maya to listen on the chosen port.
-- Git warnings on Windows (safe.directory)
-  - If you see "detected dubious ownership" on external drives, run:
-    - `git config --global --add safe.directory E:/Kotsudo`
-- PATH not refreshed after installing Git/gh
-  - Open a new PowerShell window or restart VS Code so the new PATH is picked up.
-
-## Repository structure (high‑level)
-
-- `tools/` — Sending and bootstrap utilities for Maya integration.
-- `scripts/` — Place your experiment scripts here (examples, exporters, tests).
-- `maya-stubs/` — Typing stubs for Maya modules to improve editor assistance.
-- `imageAssets/` — Images/diagrams for documentation (consider Git LFS for large files).
-- `README.md` — This document; research scope and developer workflow.
-- `pyrightconfig.json` — Static type checking configuration for Python.
+To debug, attach VS Code with **Attach to Maya (debugpy 5678)**.
 
 ## License
 
-- Code: PolyForm Noncommercial License 1.0.0 — noncommercial use allowed; commercial use requires permission.
-  - See `LICENSE` and https://polyformproject.org/licenses/noncommercial/1.0.0/
-- Documentation and media: Creative Commons Attribution‑NonCommercial 4.0 (CC BY‑NC 4.0).
-  - See `LICENSE-DOCS` and https://creativecommons.org/licenses/by-nc/4.0/
+- Code: PolyForm Noncommercial License 1.0.0 (see `LICENSE`). Noncommercial use
+  is allowed; commercial use needs permission.
+- Documentation and media: CC BY-NC 4.0 (see `LICENSE-DOCS`).
 
-Commercial licensing: open an issue on GitHub to request permission or discuss terms.
-
-## Acknowledgements
-
-Thanks to community resources and studio discussions referenced during the literature review. Specific citations and links will be added in the documentation as the research progresses.
+For commercial licensing, open an issue on GitHub.

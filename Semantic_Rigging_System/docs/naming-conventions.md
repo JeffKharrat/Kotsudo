@@ -4,7 +4,9 @@
 
 - Use `PascalCase`.
 - Keep names structural and reusable.
-- Examples: `IKLimb`, `FKChain`, `IKFKLimb`, `SplineSpine`.
+- Tagged rigs: `FKChain`, `IKLimb`, `IKFKSwitch`, `SplineIK`.
+- Matrix rigs read from their setups: `Setup.rig_base`, `Setup.fk_chain`,
+  `Setup.ikfk_limb`, `Setup.ribbon`, `Setup.spline`.
 
 ## Module Names
 

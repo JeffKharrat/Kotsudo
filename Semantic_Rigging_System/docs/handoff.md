@@ -1,28 +1,58 @@
 # Handoff
 
-## Current State
+The last verified state and the next step. Update it at the end of a work
+session. Priorities live in the root [ROADMAP.md](../../ROADMAP.md).
 
-- The builder loads a source asset, reads metadata, detects `IKLimb` modules, and builds Control Rig content.
-- The builder now also supports `FKChain` modules.
-- `run_rig_builder.py` reloads local Python modules before each Unreal run.
-- The builder recompiles and refreshes the Control Rig editor for UE5.6.
-- Existing controls are updated instead of being left fully stale across reruns.
-- A first module contract is now defined in `docs/module-contract.md` and reflected in `RigModule` / `IKModule`.
-- Naming conventions are documented in `docs/naming-conventions.md`.
+*Last updated: 2026-12-15*
 
-## Recent UE5.6 Findings
+## Last verified state
 
-- Control Rig editor preview instances can stay stale unless the rig is reinitialized and the editor is refreshed.
-- Unreal Python caches imported modules across runs, so reloads are needed during active iteration.
-- Recipe values may require Blueprint/default-object resolution and flexible property lookup.
+- Branch `feature/matrix-rig-support` (not yet merged into `main`).
+- **Murakami V11** (matrix rig, 31 modules) builds in Unreal 5.6 in about
+  265 s, with every module calling the shared function library
+  `/Game/RigBuilder/Kotsudo_Functions` (7 functions).
+- **Pose check:** 31/31 modules within T1. The four near-straight limbs and
+  their ribbons are scored on the error their reach does not explain
+  (`pose_harness.explain_straight`).
+- **Animation:** retake by key copy, with an Animator layer; the retake check
+  is within T1 (0.026 cm). Exporting a retake gives the level actor its mesh
+  back.
+- **Offline tests pass:** blendshapes, driven groups, materials.
+- **Cleanup on 2026-12-15:** old scripts and the switched-off shape-mesh
+  builder removed; no rig was rebuilt in Unreal after it (the change should
+  make no difference).
 
-## Next Recommended Check
+## Next step
 
-- Re-run the builder in Unreal and confirm the printed `recipe` block resolves real values from the recipe asset.
-- Add an `FKChain` module to the test skeleton metadata and verify `IKLimb` and `FKChain` can build in the same rig.
+R2: choose two rigs not built for Kotsudo (one matrix rig, one classic
+constraint rig), tag and export them in Maya, build them in Unreal, run the
+pose check, and list everything that was hard to tag or not supported.
 
-## How To Use These Files
+## Small things waiting
 
-- Update `project-brief.md` when the project direction changes.
-- Update `roadmap.md` when priorities change.
-- Update `handoff.md` at the end of a work session with the last verified state and next step.
+- Rebuild the MurakamiV11 asset so it calls the shared library too
+  (the log should say "7 used, 0 new").
+- Delete the scratch assets left in Unreal: `/Game/Scratch_Lib`,
+  `/Game/Scratch_Sp`, `/Game/Scratch_Fn` and `EUW_KotsudoProbe`.
+- On the next build, check four things: the character is coloured; the petal
+  sliders on `Head_Settings_Ctrl` work; the blendshape sliders change the face;
+  and the pose report arrives.
+
+## How to run things
+
+- **Maya:** the Kotsudo shelf button (`tools/maya/kotsudo_launcher.py`) opens
+  the Kotsudo window: tag, check, export the rig and its clips.
+- **Unreal:** the Kotsudo toolbar button opens the Kotsudo window; each step
+  runs a `run_*.py` script (`run_rig_builder.py` builds and then runs the pose
+  check).
+- **From a terminal:** the Unreal project has Python remote execution on, so a
+  script can run a build or a check in the open editor (see
+  [performance.md](performance.md), "Running Unreal from the command line").
+
+## Where to look
+
+- Feature by feature: [explainer/kotsudo-explained.html](explainer/kotsudo-explained.html).
+- Engineering notes: [pose-check.md](pose-check.md),
+  [animation-export.md](animation-export.md),
+  [setup-rig-v010-support.md](setup-rig-v010-support.md),
+  [controller-export.md](controller-export.md), [performance.md](performance.md).
