@@ -617,7 +617,15 @@ def _curve_strands(shape_path, origin_world):
     selection = om2.MSelectionList()
     selection.add(shape_path)
     fn = om2.MFnNurbsCurve(selection.getDagPath(0))
-    closed = fn.form != om2.MFnNurbsCurve.kOpen
+    try:
+        closed = fn.form != om2.MFnNurbsCurve.kOpen
+    except RuntimeError:
+        # A curve built by construction history (makeNurbCircle ->
+        # transformGeometry -> shape, as on the Stitch rig) can have no data
+        # yet; asking for its output through the DG computes it.
+        cmds.dgeval('{}.worldSpace[0]'.format(shape_path))
+        fn = om2.MFnNurbsCurve(selection.getDagPath(0))
+        closed = fn.form != om2.MFnNurbsCurve.kOpen
 
     world_points = []
     if fn.degree == 1:
@@ -2398,7 +2406,8 @@ def _upstream_float_control_attr(node, attr):
     constraint nodes are walked through their weight inputs only, so the
     walk never wanders into their targets (the IK/FK joints). Math nodes are
     walked through every input: Advanced Skeleton scales its 0-10 switch
-    with unitConversion and builds the FK weight with setRange + reverse.
+    with unitConversion and builds the FK weight with setRange + reverse;
+    set-driven-key curves count as math nodes.
     """
     weight_inputs = {
         'blendColors': ('blender',),
@@ -2410,6 +2419,9 @@ def _upstream_float_control_attr(node, attr):
         'unitConversion', 'condition', 'reverse', 'setRange', 'clamp',
         'multiplyDivide', 'plusMinusAverage', 'multDoubleLinear',
         'addDoubleLinear', 'remapValue',
+        # Set-driven keys: a driven-key curve's only input is its driver
+        # (the Stitch rig weights its IK/FK constraints this way).
+        'animCurveUU', 'animCurveUA', 'animCurveUL', 'animCurveUT', 'blendWeighted',
     }
 
     def _inputs(n, node_type):
@@ -2586,6 +2598,17 @@ def _upstream_ik_handle(node, steps=3):
     (a non-joint target counts as its nearest joint ancestor) up to *steps*
     constraints away.
     """
+    # A copy hanging below a solved joint is on the IK side too: the Stitch
+    # rig's IK finger joints (IK_R_Thumb1) sit under IK_R_Wrist.
+    for ancestor in (cmds.listRelatives(node, allParents=True, fullPath=True) or [])[:1]:
+        current = ancestor
+        while current:
+            if cmds.objectType(current, isAType='joint'):
+                handle = _ik_handle_for_joint(current)
+                if handle:
+                    return handle
+            current = (cmds.listRelatives(current, parent=True, fullPath=True) or [None])[0]
+
     frontier, seen = [node], set()
     for _ in range(steps + 1):
         following = []
