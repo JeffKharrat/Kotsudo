@@ -30,7 +30,7 @@ tolerance tiers.
 | Step | Goal | Planned | State |
 |---|---|---|---|
 | R1 | First Unreal run of the new features | early Nov 2026 | Done |
-| R2 | Two rigs not built for Kotsudo, tagged, built and scored | early Dec 2026 | **Next, overdue** |
+| R2 | Two rigs not built for Kotsudo, tagged, built and scored | early Dec 2026 | **Open, overdue** (quick test done, set aside) |
 | R3 | Metrics: the observer measures and tiers, reported on all rigs | mid Dec 2026 | Waiting on R2 |
 | R4 | A small inference test (detail in the research reference doc) | early Jan 2027 | Not started |
 | R5 | arXiv paper and SIGGRAPH 2027 Talk abstract | early Feb 2027 | Not started |
@@ -39,6 +39,9 @@ R2 matters most: every result so far comes from one character (Murakami)
 tagged by hand. A good pair is one matrix rig and one classic constraint rig,
 both made by other people. Whatever is hard to tag, or not supported, is a
 result in itself.
+
+A quick test on two outside rigs (BigDawg, Stitch, Dec 16 to 21) brought
+five general fixes but has flaws; the rigs are set aside and R2 stays open.
 
 ## Engineering backlog
 

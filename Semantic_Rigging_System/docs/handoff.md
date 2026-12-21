@@ -3,7 +3,7 @@
 The last verified state and the next step. Update it at the end of a work
 session. Priorities live in the root [ROADMAP.md](../../ROADMAP.md).
 
-*Last updated: 2026-12-15*
+*Last updated: 2026-12-21*
 
 ## Last verified state
 
@@ -22,11 +22,17 @@ session. Priorities live in the root [ROADMAP.md](../../ROADMAP.md).
   builder removed; no rig was rebuilt in Unreal after it (the change should
   make no difference).
 
+## R2 quick test (2026-12-16 to 2026-12-21)
+
+Two outside constraint rigs, BigDawg and Stitch, were run through the
+pipeline as a quick test. It was done fast and has flaws, so its numbers
+are not R2 results. It led to five general fixes in detection and space
+switching (commits 3bd4b89 to a173ed1). Both rigs are now set aside.
+
 ## Next step
 
-R2: choose two rigs not built for Kotsudo (one matrix rig, one classic
-constraint rig), tag and export them in Maya, build them in Unreal, run the
-pose check, and list everything that was hard to tag or not supported.
+R2 is still open: two rigs not built for Kotsudo (one matrix rig, one classic
+constraint rig), tagged and checked by hand, built in Unreal and scored.
 
 ## Small things waiting
 
