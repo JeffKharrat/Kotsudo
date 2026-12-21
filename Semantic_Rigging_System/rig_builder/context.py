@@ -296,16 +296,22 @@ class RigContext:
         # on a setup anchor, the FIRST space (attach.py: the blendMatrix input
         # is space 0, so a limb's FK root keeps riding on the chest while its
         # orientation follows the chosen space).
+        # A Maya group under a controller also rides on it while the space
+        # weights are all 0 (the constraint then leaves the group at rest
+        # under its DAG parent), so the null is held by that controller
+        # whatever the kind: a full constraint overrides the hold anyway.
         holder = self.world_key()
-        if kind != "parent":
-            if blend.get("source") == "setup_rig" and parents and parents[0][0] != "world":
-                holder = parents[0][0]
-            else:
-                for parent_name in record.get("parent_controllers") or []:
-                    key = self.control_key_for_maya(parent_name)
-                    if key is not None:
-                        holder = key
-                        break
+        if kind != "parent" and blend.get("source") == "setup_rig" and parents and parents[0][0] != "world":
+            holder = parents[0][0]
+        else:
+            holders = blend.get("holder_controllers")
+            if holders is None and kind != "parent":
+                holders = record.get("parent_controllers") or []
+            for parent_name in holders or []:
+                key = self.control_key_for_maya(parent_name)
+                if key is not None:
+                    holder = key
+                    break
         null = graph_utils.create_follow_null(
             self.hierarchy, self.hierarchy_controller, f"RB_{label}_Space", placement, holder
         )

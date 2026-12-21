@@ -1033,6 +1033,18 @@ def describe_space(node):
             if not targets:
                 return None, '{} has no target'.format(_short_node_name(constraint))
             blend = {'kind': kind, 'group': group, 'constraint': _short_node_name(constraint), 'targets': targets}
+            # The controllers the constrained group hangs under in the DAG,
+            # nearest first. The group rides on them for whatever the
+            # constraint leaves alone: the translation of an orient space,
+            # and everything while all the space weights are 0 (Stitch's
+            # Space_* sliders default to 0, so its neck and shoulders follow
+            # the chest until a space is switched on).
+            holders, above = [], (cmds.listRelatives(current, parent=True, fullPath=True) or [None])[0]
+            while above:
+                if cmds.objectType(above, isAType='transform') and _has_controller_shape(above):
+                    holders.append(_short_node_name(above))
+                above = (cmds.listRelatives(above, parent=True, fullPath=True) or [None])[0]
+            blend['holder_controllers'] = holders
             try:
                 _measure_solo_targets(node, blend)
             except Exception as exc:
